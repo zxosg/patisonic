@@ -1,5 +1,6 @@
 &EN
-#{"PatiSonic"},(0x0F4E4250),0,4,4
+#{"PatiSonic"},(0x0F4E4250),0,4,5
 "PatiSonic.app"-"!:\system\apps\PatiSonic\PatiSonic.app"
 "PatiSonic.rsc"-"!:\system\apps\PatiSonic\PatiSonic.rsc"
 "PatiSonic.aif"-"!:\system\apps\PatiSonic\PatiSonic.aif"
+"patisonic.rdl"-"!:\system\recogs\patisonic.rdl"

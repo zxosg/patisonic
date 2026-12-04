@@ -10,11 +10,11 @@ Download the SIS from [Releases](https://github.com/zxosg/patisonic/releases), t
 Add/remove before installing the current version. The new package installs `PatiSonic.app`,
 `PatiSonic.rsc`, and `PatiSonic.aif` in `\System\Apps\PatiSonic\`.
 
-File recognition is an optional preview in `PATI-REC.SIS`. Install it only
-after installing the player. Opening a supported music file from System
-starts playback. The recognizer checks the suffix while browsing and looks up
-PatiSonic only when opening a file. If browsing slows again, remove
-**PatiSonic File Recognizer** via Add/remove.
+The main SIS includes the file recognizer. If you previously installed the
+separate **PatiSonic File Recognizer** package, remove it in Add/remove before
+installing 0.4.5. Opening a supported music file from System starts playback.
+The recognizer checks the suffix while browsing and looks up PatiSonic only
+when opening a file.
 
 ## Playback and playlists
 
@@ -39,7 +39,7 @@ bash tools/build.sh
 tar -xf patisonic-build.tar
 ```
 
-The archive contains `netbook-music.sis`, the optional `patisonic-rec.sis`, and the compiled components. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
+The archive contains `netbook-music.sis`, which bundles the app and recognizer, plus the compiled components. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
 
 ## Credits
 

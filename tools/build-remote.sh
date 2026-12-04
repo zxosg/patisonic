@@ -33,8 +33,7 @@ petran patisonic.pe patisonic.rdl -nocall -uid1 0x10000079 -uid2 0x1000013e -uid
 wine "$EPOCROOT/epoc32/tools/bmconv.exe" aif.mbm /c8icon9.bmp /1mask9.bmp /c8icon12.bmp /1mask12.bmp /c8icon24.bmp /1mask24.bmp /c8icon32.bmp /1mask32.bmp /c8icon48.bmp /1mask48.bmp
 python3 make-aif.py
 wine "$EPOCROOT/epoc32/tools/makesis.exe" netbook.pkg netbook-music.sis
-wine "$EPOCROOT/epoc32/tools/makesis.exe" recognizer.pkg patisonic-rec.sis
 wineserver -w
-for file in PatiSonic.app PatiSonic.rsc PatiSonic.aif patisonic.rdl netbook-music.sis patisonic-rec.sis; do test -s "$file"; done
+for file in PatiSonic.app PatiSonic.rsc PatiSonic.aif patisonic.rdl netbook-music.sis; do test -s "$file"; done
 } >&2
-tar -cf - PatiSonic.app PatiSonic.rsc PatiSonic.aif patisonic.rdl netbook-music.sis patisonic-rec.sis
+tar -cf - PatiSonic.app PatiSonic.rsc PatiSonic.aif patisonic.rdl netbook-music.sis
