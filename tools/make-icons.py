@@ -8,9 +8,13 @@ for size in (16, 24, 32, 48):
         ("patisonic.png", "icon", "area"),
         ("patisonic-mask.png", "mask", "neighbor"),
     ):
+        filters = f"scale={size}:{size}:flags={scaler},format=bgr24"
+        if target == "mask":
+            # Eikon copies black mask pixels and leaves white pixels transparent.
+            filters += ",negate"
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(icons / source),
-             "-vf", f"scale={size}:{size}:flags={scaler},format=bgr24",
+             "-vf", filters,
              "-frames:v", "1", str(icons / f"{target}{size}.bmp")],
             check=True,
         )

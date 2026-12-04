@@ -7,7 +7,7 @@ PatiSonic is a compact tracker and chiptune player for ARM Psion netBooks runnin
 Download the SIS from [Releases](https://github.com/zxosg/patisonic/releases), transfer it to your netBook, and open it. If an upgrade reports **Not Found**, close PatiSonic, remove the old version in **Control Panel → Add/remove**, and retry. The player starts from Extras.
 
 **Upgrading from 0.4.0 or 0.4.1:** remove the old PatiSonic package through
-Add/remove before installing 0.4.2. The new package installs `PatiSonic.app`,
+Add/remove before installing the current version. The new package installs `PatiSonic.app`,
 `PatiSonic.rsc`, and `PatiSonic.aif` in `\System\Apps\PatiSonic\`.
 
 File recognition is an optional preview in `PATI-REC.SIS`. Install it only
