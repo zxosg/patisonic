@@ -1,0 +1,393 @@
+#include "stc.h"
+#include "sqt.h"
+#include "playback.h"
+#include <d32snd.h>
+#include "vtx_engine.h"
+#include "pt3.h"
+#include "mod.h"
+#include "audio_output.h"
+
+void TPlayback::ChangeVolume(TInt direction)
+    {
+    const TInt level = iVolume + direction * 2;
+    iVolume = Max(0, Min(100, level));
+    }
+
+static void Checkpoint(RFile& log, const TDesC8& text)
+    {
+    if (log.SubSessionHandle())
+        {
+        log.Write(text);
+        log.Flush();
+        }
+    }
+
+template <class Player>
+bool ReadSample(void* player, Sample& sample)
+    {
+    return static_cast<Player*>(player)->next(sample);
+    }
+
+static void ApplyDriverVolume(RDevSound& sound, TSoundCaps& caps,
+                              TInt percent, RFile& log)
+    {
+    TSoundConfig config;
+    sound.Config(config);
+    const TUint modes = caps().iVolume;
+    if ((modes & KCapsVolumeByValue) && caps().iMaxVolume > 0)
+        {
+        config().iVolume = EVolumeByValue;
+        config().iVolumeValue = percent == 0 ? 0 :
+            Max(1, (percent * caps().iMaxVolume + 50) / 100);
+        }
+    else
+        {
+        const TSoundVolume presets[] = {EVolumeNone, EVolumeSoft, EVolumeMedium, EVolumeLoud};
+        const TUint flags[] = {KCapsVolumeNone, KCapsVolumeSoft, KCapsVolumeMedium, KCapsVolumeLoud};
+        TInt best = -1;
+        TInt distance = 101;
+        for (TInt i = 0; i < 4; ++i)
+            {
+            const TInt delta = percent - i * 100 / 3;
+            const TInt gap = delta < 0 ? -delta : delta;
+            if ((modes & flags[i]) && (percent == 0 ? i == 0 : i != 0) && gap < distance)
+                {
+                best = i;
+                distance = gap;
+                }
+            }
+        if (best < 0 || (percent == 0 && best != 0))
+            {
+            Checkpoint(log, _L8("Requested driver volume unavailable\r\n"));
+            return;
+            }
+        config().iVolume = presets[best];
+        }
+    const TInt error = sound.SetConfig(config);
+    TBuf8<96> line;
+    line.Format(_L8("Driver volume %d%% mode %d value %d result %d\r\n"),
+                percent, TInt(config().iVolume), config().iVolumeValue, error);
+    Checkpoint(log, line);
+    }
+
+static TInt PlayTrack(RFile& log, void* player, NextSample next,
+                      TPlayback& state, TInt chunkLimit = 0)
+    {
+    RDevSound sound;
+    TInt error = sound.Open();
+    if (error != KErrNone)
+        return error;
+
+    TSoundCaps caps;
+    sound.Caps(caps);
+    if (!(caps().iService & KCapsPlayAlawDataAvailable))
+        {
+        sound.Close();
+        return KErrNotSupported;
+        }
+
+    const TInt KChunk = KAlawSamplesPerSecond / 20;
+    TSoundConfig config;
+    sound.Config(config);
+    TBuf8<112> details;
+    details.Format(_L8("Volume caps %x max %d initial mode %d value %d\r\n"),
+                   caps().iVolume, caps().iMaxVolume, TInt(config().iVolume), config().iVolumeValue);
+    Checkpoint(log, details);
+    config().iAlawBufferSize = 4 * KChunk;
+    error = sound.SetConfig(config);
+    TInt appliedVolume = state.Percent();
+    if (error == KErrNone)
+        {
+        ApplyDriverVolume(sound, caps, appliedVolume, log);
+        error = sound.PreparePlayAlawBuffer();
+        }
+    if (error != KErrNone)
+        {
+        sound.Close();
+        return error;
+        }
+
+    RTimer timer;
+    error = timer.CreateLocal();
+    if (error != KErrNone)
+        {
+        sound.Close();
+        return error;
+        }
+
+    Checkpoint(log, state.iFiltered ? _L8("Filtered audio\r\n") : _L8("Direct audio\r\n"));
+    const unsigned unityGain = 256;
+    AudioOutput output(player, next, state.iFiltered, unityGain);
+    TInt chunk = 0;
+    TInt largestBlock = 0;
+    TInt minimumFree = User::Heap().Available(largestBlock);
+    TUint longestRender = 0, longestWait = 0;
+    while (state.iAction != EStopAudio && (chunkLimit == 0 || chunk < chunkLimit))
+        {
+        const TInt requestedVolume = state.Percent();
+        if (requestedVolume != appliedVolume)
+            {
+            ApplyDriverVolume(sound, caps, requestedVolume, log);
+            appliedVolume = requestedVolume;
+            }
+        if (state.iAction == EPauseAudio)
+            {
+            // Stop producing samples while the already queued hardware buffer drains.
+            state.iPaused = ETrue;
+            User::After(25000);
+            continue;
+            }
+        state.iPaused = EFalse;
+        const TUint renderStart = User::TickCount();
+        TBuf8<KChunk> audio;
+        Byte encoded;
+        while (audio.Length() < KChunk && output.next(encoded, unityGain))
+            audio.Append(requestedVolume == 0 ? TUint8(KAlawSilence) : encoded);
+        if (audio.Length() == 0)
+            break;
+        while (audio.Length() < KChunk)
+            audio.Append(TUint8(KAlawSilence));
+
+        const TUint waitStart = User::TickCount();
+        const TUint render = waitStart - renderStart;
+        if (render > longestRender)
+            longestRender = render;
+        ++chunk;
+        state.iElapsedSeconds = (chunk * 50) / 1000;
+        TRequestStatus playback, deadline;
+        sound.PlayAlawData(playback, audio);
+        timer.After(deadline, 2000000);
+        User::WaitForRequest(playback, deadline);
+        if (playback == KRequestPending)
+            {
+            sound.PlayCancel();
+            User::WaitForRequest(playback);
+            error = KErrTimedOut;
+            }
+        else
+            error = playback.Int();
+
+        timer.Cancel();
+        User::WaitForRequest(deadline);
+        const TUint wait = User::TickCount() - waitStart;
+        if (wait > longestWait)
+            longestWait = wait;
+        if (error != KErrNone)
+            {
+            TBuf8<80> failure;
+            failure.Format(_L8("Sound request failed at %d s: %d\r\n"),
+                           TInt(state.iElapsedSeconds), error);
+            Checkpoint(log, failure);
+            break;
+            }
+        if (chunk % 20 == 0)
+            {
+            const TInt freeBytes = User::Heap().Available(largestBlock);
+            if (freeBytes < minimumFree) minimumFree = freeBytes;
+            if (chunk % 600 == 0)
+                {
+                TBuf8<128> progress;
+                progress.Format(_L8("Playback %d s: heap free %d min %d largest %d; max render %u wait %u ticks\r\n"),
+                    TInt(state.iElapsedSeconds), freeBytes, minimumFree, largestBlock,
+                    longestRender, longestWait);
+                Checkpoint(log, progress);
+                }
+            }
+        }
+
+    if (state.iAction == EStopAudio)
+        {
+        sound.PlayCancel();
+        sound.FlushPlayBuffer();
+        Checkpoint(log, _L8("Stopped\r\n"));
+        }
+    else if (error == KErrNone)
+        {
+        for (TInt i = 0; i < 12 && state.iAction != EStopAudio; ++i)
+            User::After(25000);
+        }
+    state.iPaused = EFalse;
+    timer.Close();
+    sound.Close();
+    TBuf8<112> timing;
+    timing.Format(_L8("Chunks %d; max render %u; max wait %u ticks; volume %d%%\r\n"),
+                  chunk, longestRender, longestWait, state.Percent());
+    Checkpoint(log, timing);
+    return error;
+    }
+
+static TInt ReadTrack(RFs& fs, const TDesC& path, unsigned maximum, HBufC8*& input)
+    {
+    RFile file;
+    TInt error = file.Open(fs, path, EFileRead | EFileShareReadersOnly);
+    if (error != KErrNone)
+        return error;
+
+    TInt size = 0;
+    error = file.Size(size);
+    if (error == KErrNone)
+        {
+        if (size <= 0 || size > TInt(maximum))
+            error = KErrCorrupt;
+        else if (!(input = HBufC8::New(size)))
+            error = KErrNoMemory;
+        else
+            {
+            TPtr8 bytes = input->Des();
+            error = file.Read(bytes);
+            if (error == KErrNone && bytes.Length() != size)
+                error = KErrCorrupt;
+            }
+        }
+    file.Close();
+    return error;
+    }
+
+static TInt PlayVtx(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Parsing VTX header\r\n"));
+    VtxHeader header;
+    if (!parseVtx(input.Ptr(), input.Length(), header))
+        return KErrCorrupt;
+    const unsigned frames = header.registerBytes / 14;
+    state.iTotalSeconds = header.rate ? (frames + header.rate / 2) / header.rate : -1;
+
+    Checkpoint(log, _L8("Allocating register buffer\r\n"));
+    Byte* registers = static_cast<Byte*>(User::Alloc(header.registerBytes));
+    if (!registers)
+        return KErrNoMemory;
+
+    Checkpoint(log, _L8("Decoding LH5\r\n"));
+    TInt error = KErrCorrupt;
+    if (decodeVtx(header, registers))
+        {
+        Checkpoint(log, _L8("Initializing AY renderer\r\n"));
+        VtxPlayer player(header, registers, state.Rate(), state.iChannelLevel);
+        Checkpoint(log, _L8("Starting sound driver\r\n"));
+        error = PlayTrack(log, &player, ReadSample<VtxPlayer>, state);
+        Checkpoint(log, _L8("Sound driver returned\r\n"));
+        }
+    User::Free(registers);
+    return error;
+    }
+
+static TInt PlayYm(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Reading YM container\r\n"));
+    const Byte* data = input.Ptr();
+    unsigned size = input.Length(), unpacked = 0;
+    const LhaMethod method = inspectLha(data, size, unpacked);
+    if (method == LhaInvalid)
+        return KErrCorrupt;
+    Byte* decoded = 0;
+    if (method == LhaLh5)
+        {
+        decoded = static_cast<Byte*>(User::Alloc(unpacked));
+        if (!decoded)
+            return KErrNoMemory;
+        Checkpoint(log, _L8("Decoding YM LH5\r\n"));
+        if (!decodeLh5(data, size, decoded, unpacked))
+            {
+            User::Free(decoded);
+            return KErrCorrupt;
+            }
+        data = decoded;
+        size = unpacked;
+        }
+    RegisterTrack track;
+    TInt error = KErrNotSupported;
+    if (parseYm(data, size, track))
+        {
+        state.iTotalSeconds = track.rate ?
+            (track.frames + track.rate / 2) / track.rate : -1;
+        VtxPlayer player(track, state.Rate(), state.iChannelLevel);
+        error = PlayTrack(log, &player, ReadSample<VtxPlayer>, state);
+        }
+    else
+        Checkpoint(log, _L8("Unrecognized, truncated or unsupported YM variant\r\n"));
+    if (decoded)
+        User::Free(decoded);
+    return error;
+    }
+
+static TInt PlayPt3(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Parsing PT3 module\r\n"));
+    Pt3Module module;
+    if (!module.parse(input.Ptr(), input.Length()))
+        return KErrCorrupt;
+    Pt3Player player(module, state.Rate(), state.iChannelLevel);
+    const TInt error = PlayTrack(log, &player, ReadSample<Pt3Player>, state);
+    return (error == KErrNone && player.failed()) ? KErrCorrupt : error;
+    }
+
+static TInt PlayMod(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Parsing four-channel M.K. MOD\r\n"));
+    ModPlayer player;
+    player.setChannelLevels(state.iChannelLevel);
+    if (!player.open(input.Ptr(), input.Length(), state.Rate()))
+        return KErrCorrupt;
+    // A module may contain a backward position jump and play indefinitely.
+    const TInt KMaximumChunks = 20 * 60 * 10;
+    return PlayTrack(log, &player, ReadSample<ModPlayer>, state, KMaximumChunks);
+    }
+
+static TInt PlaySqt(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    if (input.Length() >= 16 && input.Right(4).Compare(_L8("02TS")) == 0)
+        {
+        Checkpoint(log, _L8("Dual-chip Turbo Sound SQT unsupported\r\n"));
+        return KErrNotSupported;
+        }
+    SqtModule module;
+    if (!module.open(input.Ptr(), input.Length()))
+        return KErrCorrupt;
+    SqtPlayer player(module, state.Rate(), state.iChannelLevel);
+    return PlayTrack(log, &player, ReadSample<SqtPlayer>, state, 20 * 60 * 10);
+    }
+
+static TInt PlayStc(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Parsing Sound Tracker STC\r\n"));
+    StcPlayer player;
+    if (!player.open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel))
+        return KErrCorrupt;
+    const TInt error = PlayTrack(log, &player, ReadSample<StcPlayer>, state);
+    return error == KErrNone && player.failed() ? KErrCorrupt : error;
+    }
+
+TInt PlaybackThread(TAny* pointer)
+    {
+    TPlayback& state = *static_cast<TPlayback*>(pointer);
+    CTrapCleanup* cleanup = CTrapCleanup::New();
+    if (!cleanup)
+        return KErrNoMemory;
+
+    RFs fs;
+    TInt error = fs.Connect();
+    if (error == KErrNone)
+        {
+        RFile log;
+        log.Replace(fs, _L("C:\\netbook-player.log"), EFileWrite);
+        Checkpoint(log, _L8("Opening track\r\n"));
+        const TTrackFormat format = TrackFormat(state.iPath);
+        typedef TInt (*PlayFormat)(RFile&, const TDesC8&, TPlayback&);
+        const PlayFormat players[] = {PlayVtx, PlayYm, PlayPt3, PlayMod, PlaySqt, PlayStc};
+        const unsigned maximum = format == EMod ? ModPlayer::MaximumFileBytes : MaxVtxFile;
+        HBufC8* input = 0;
+        error = format == EUnsupported ? KErrNotSupported :
+            ReadTrack(fs, state.iPath, maximum, input);
+        if (error == KErrNone && state.iAction != EStopAudio)
+            error = players[format](log, *input, state);
+        TBuf8<32> result;
+        result.Format(_L8("Result: %d\r\n"), error);
+        Checkpoint(log, result);
+        delete input;
+        log.Close();
+        fs.Close();
+        }
+    delete cleanup;
+    state.iCompleted = error == KErrNone && state.iAction == EPlayAudio;
+    return error;
+    }

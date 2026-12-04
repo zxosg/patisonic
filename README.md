@@ -1,0 +1,34 @@
+# PatiSonic
+
+PatiSonic is a compact tracker and chiptune player for ARM Psion netBooks running EPOC32 Release 5, by Omega / Patisoners.
+
+## Install
+
+Download the SIS from [Releases](https://github.com/zxosg/patisonic/releases), transfer it to your netBook, and open it. If an upgrade reports **Not Found**, close PatiSonic, remove the old version in **Control Panel → Add/remove**, and retry. The player starts from Extras.
+
+Version 0.4.0 installs `patisonic.rdl` in `\System\Recogs\`. Opening a music file with a supported extension from the System file manager is intended to launch PatiSonic and cue the track. Press **Play** to start it. The recognizer selects tracks by extension, and the player checks file contents during playback. Recognition on the physical netBook, including conflicts with other installed recognizers, is pending verification.
+
+## Playback and playlists
+
+- Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, and four-channel `M.K.` MOD.
+- MOD supports the common pitch, vibrato and volume effects. Many extended `Exx` commands remain unsupported. Turbo Sound SQT and YM digi-drums and timer effects are unsupported.
+- **Ctrl+O** opens a file. **Ctrl+L** opens the playlist. Add folders or files, search by filename or extension, and load or save M3U playlists. **Delete** removes entries from the queue.
+- **Up/Down** adjust native playback volume by two percentage points. At zero, the player outputs silence. **Ctrl+F** switches the audio filter while stopped. **Ctrl+E** exits.
+- Playback diagnostics are saved to `C:\netbook-player.log`. Copy the log before starting another track if reporting a playback problem.
+
+## Build
+
+Use an ER5 SDK environment with `EPOCROOT` set to the SDK root, ARM EPOC GNU tools on PATH, `petran`, Wine32, and Python 3. Run this from the source directory in that environment:
+
+```sh
+set -o pipefail
+tar -cf - *.cpp *.h commands.hrh *.def netbook.pkg netbook.rss make-aif.py make-icons.py |
+    sh ./build-remote.sh > patisonic-build.tar
+tar -xf patisonic-build.tar
+```
+
+The archive contains `netbook-music.sis`, the application, resources, icon, and recognizer. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
+
+## Credits
+
+Omega / Patisoners 2026. AY, tracker and decompression code includes adaptations from [QL32](https://github.com/zxosg/ql32). The compiled STC implementation used the [ZXTune format code](https://github.com/vitamin-caig/zxtune/blob/develop/src/formats/chiptune/aym/soundtracker_compiled.cpp) as a reference. PatiSonic uses Eikon and the ER5 RDevSound API.

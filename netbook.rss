@@ -1,0 +1,132 @@
+NAME NBMU
+#include <eikdef.rh>
+#include <eikmenu.rh>
+#include <eikdialg.rh>
+#include <eiklbx.rh>
+#include <eikedwin.rh>
+#include <eikcmbut.rh>
+#include <eiklabel.rh>
+#include <eikctrls.hrh>
+#include <eikon.rsg>
+#include "commands.hrh"
+
+RESOURCE RSS_SIGNATURE {}
+RESOURCE TBUF { buf=""; }
+RESOURCE EIK_APP_INFO { menubar=r_music_bar; }
+RESOURCE MENU_BAR r_music_bar
+    {
+    titles =
+        {
+        MENU_TITLE { menu_pane=r_music_file; txt="File"; },
+        MENU_TITLE { menu_pane=r_music_navigation; txt="Navigation"; },
+        MENU_TITLE { menu_pane=r_music_settings; txt="Settings"; },
+        MENU_TITLE { menu_pane=r_music_about; txt="About"; }
+        };
+    }
+RESOURCE MENU_PANE r_music_file
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerOpen; txt="Open track..."; extratxt="Ctrl+O"; },
+        MENU_ITEM { command=EPlayerLoadPlaylist; txt="Load playlist..."; },
+        MENU_ITEM { command=EPlayerSavePlaylist; txt="Save playlist..."; },
+        MENU_ITEM { command=EEikCmdExit; txt="Close"; extratxt="Ctrl+E"; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_navigation
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerPlaylist; txt="Show playlist..."; extratxt="Ctrl+L"; },
+        MENU_ITEM { command=EPlayerAddFolder; txt="Add folder..."; },
+        MENU_ITEM { command=EPlayerAddFile; txt="Add file..."; },
+        MENU_ITEM { command=EPlayerSearchPlaylist; txt="Search playlist..."; },
+        MENU_ITEM { command=EPlayerRemoveEntry; txt="Remove entry..."; },
+        MENU_ITEM { command=EPlayerPrevious; txt="Previous track"; },
+        MENU_ITEM { command=EPlayerNext; txt="Next track"; },
+        MENU_ITEM { command=EPlayerPlay; txt="Play / Pause"; },
+        MENU_ITEM { command=EPlayerStop; txt="Stop"; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_settings
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_about
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerAbout; txt="About PatiSonic..."; }
+        };
+    }
+
+RESOURCE DIALOG r_player_playlist
+    {
+    flags = EEikDialogFlagWait;
+    title = "Playlist";
+    buttons = r_playlist_buttons;
+    items =
+        {
+        DLG_LINE
+            {
+            type = EEikCtLabel;
+            id = KPlaylistSummary;
+            itemflags = EEikDlgItemAsLabel;
+            control = LABEL { txt = ""; };
+            },
+        DLG_LINE
+            {
+            type = EEikCtListBox;
+            id = KPlaylistList;
+            control = LISTBOX { height = 10; width = 32; };
+            }
+        };
+    }
+
+RESOURCE DLG_BUTTONS r_playlist_buttons
+    {
+    buttons =
+        {
+        DLG_BUTTON { id = KPlaylistAddFolder; button = CMBUT { txt = "Add folder"; }; hotkey = 65; },
+        DLG_BUTTON { id = KPlaylistAddFile; button = CMBUT { txt = "Add file"; }; hotkey = 73; },
+        DLG_BUTTON { id = KPlaylistDelete; button = CMBUT { txt = "Delete"; }; hotkey = 127; flags = 3; },
+        DLG_BUTTON { id = KPlaylistSearch; button = CMBUT { txt = "Search"; }; hotkey = 83; },
+        DLG_BUTTON { id = KPlaylistFile; button = CMBUT { txt = "File..."; }; hotkey = 70; },
+        DLG_BUTTON { id = EEikBidCancel; button = CMBUT { txt = "Cancel"; }; hotkey = 27; flags = 3; },
+        DLG_BUTTON { id = EEikBidOk; button = CMBUT { txt = "OK"; }; hotkey = 13; flags = 3; }
+        };
+    }
+
+RESOURCE DIALOG r_playlist_file
+    {
+    flags = EEikDialogFlagWait;
+    title = "Playlist file";
+    buttons = r_playlist_file_buttons;
+    items = {};
+    }
+
+RESOURCE DLG_BUTTONS r_playlist_file_buttons
+    {
+    buttons =
+        {
+        DLG_BUTTON { id = KPlaylistSave; button = CMBUT { txt = "Save"; }; hotkey = 83; },
+        DLG_BUTTON { id = KPlaylistLoad; button = CMBUT { txt = "Load"; }; hotkey = 76; },
+        DLG_BUTTON { id = EEikBidCancel; button = CMBUT { txt = "Cancel"; }; hotkey = 27; flags = 3; }
+        };
+    }
+
+RESOURCE DIALOG r_playlist_search
+    {
+    flags = EEikDialogFlagWait;
+    title = "Find in filename (blank for all)";
+    buttons = R_EIK_BUTTONS_CANCEL_OK;
+    items = { DLG_LINE { type = EEikCtEdwin; id = KPlaylistText;
+        control = EDWIN { width = 24; maxlength = 64; }; } };
+    }

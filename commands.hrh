@@ -1,0 +1,34 @@
+enum TPlayerCommand
+    {
+    EPlayerOpen = 0x7000,
+    EPlayerPrevious,
+    EPlayerPlay,
+    EPlayerNext,
+    EPlayerStop,
+    EPlayerVolumeDown,
+    EPlayerVolumeUp,
+    EPlayerQuality,
+    EPlayerAbout,
+    EPlayerPlaylist,
+    EPlayerShuffle,
+    EPlayerLoadPlaylist,
+    EPlayerSavePlaylist,
+    EPlayerAddFolder,
+    EPlayerAddFile,
+    EPlayerSearchPlaylist,
+    EPlayerRemoveEntry
+    };
+
+#define KPlaylistList 1
+
+#define KPlaylistAddFolder 101
+#define KPlaylistAddFile 102
+#define KPlaylistFile 103
+#define KPlaylistSearch 104
+#define KPlaylistLoad 105
+#define KPlaylistSave 106
+#define KPlaylistText 107
+
+#define KPlaylistDelete 108
+
+#define KPlaylistSummary 109

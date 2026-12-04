@@ -1,0 +1,47 @@
+"""Wrap an ER5 bitmap store in an application-information file."""
+import binascii
+import struct
+from pathlib import Path
+
+
+def build_aif(mbm, uid, caption):
+    if struct.unpack_from("<3I", mbm) != (0x10000037, 0x10000042, 0):
+        raise ValueError("expected an ER5 file-store MBM")
+    index = struct.unpack_from("<I", mbm, 16)[0]
+    if index != len(mbm) - 9 * 4:
+        raise ValueError("invalid MBM index")
+    count, *offsets = struct.unpack_from("<9I", mbm, index)
+    if count != 8 or offsets[0] != 20:
+        raise ValueError("expected four bitmap/mask pairs")
+    for start, end in zip(offsets, offsets[1:] + [index]):
+        length = struct.unpack_from("<I", mbm, start)[0]
+        if start + length != end:
+            raise ValueError("invalid bitmap extent")
+
+    body = mbm[20:index]
+    caption_offset = 20 + len(body)
+    label = caption.encode("ascii")
+    if len(label) >= 32:
+        raise ValueError("caption is too long for the short descriptor")
+    encoded = bytes([(len(label) << 2) | 2]) + label
+    directory_offset = caption_offset + len(encoded)
+    uids = struct.pack("<3I", 0x10000037, 0x1000006A, uid)
+    checksum = binascii.crc_hqx(uids[::2], 0) | (binascii.crc_hqx(uids[1::2], 0) << 16)
+
+    # Cardinality-coded counts, then little-endian offsets and language/width.
+    directory = bytearray(b"\x02")
+    directory.extend(struct.pack("<IH", caption_offset, 1))  # English
+    directory.append(8)
+    for offset, expected_width in zip(offsets[::2], (16, 24, 32, 48)):
+        width = struct.unpack_from("<I", mbm, offset + 8)[0]
+        if width != expected_width:
+            raise ValueError(f"expected a {expected_width}-pixel icon")
+        directory.extend(struct.pack("<IH", offset, width))
+
+    # Version 1, visible, standalone, and no document types or new-file command.
+    directory.extend(struct.pack("<5IB", 1, 0, 0, 0, 1, 0))
+    return uids + struct.pack("<II", checksum, directory_offset) + body + encoded + directory
+
+
+Path("netbook.aif").write_bytes(
+    build_aif(Path("aif.mbm").read_bytes(), 0x0F4E4250, "PatiSonic"))
