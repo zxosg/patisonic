@@ -4,7 +4,9 @@ set -eu
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 cd "$d"
-tar -xf - app.cpp track_format.h recognizer.cpp recognizer.def playback.h playback.cpp commands.hrh netbook.rss netbook.def netbook.pkg make-icons.py make-aif.py vtx_engine.h ay38912.cpp lh5.cpp vtx_engine.cpp ym.cpp pt3.h pt3.cpp pt3_tables.cpp mod.h mod.cpp sqt.h sqt.cpp stc.h stc.cpp audio_output.h audio_output.cpp
+tar -xf -
+cp epoc/* tools/make-aif.py tools/make-icons.py src/
+cd src
 export WINEPREFIX="$d/wine" WINEDEBUG=-all
 include="$EPOCROOT/epoc32/include"
 lib="$EPOCROOT/epoc32/release/marm/rel"

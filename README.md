@@ -16,14 +16,18 @@ Version 0.4.0 installs `patisonic.rdl` in `\System\Recogs\`. Opening a music fil
 - **Up/Down** adjust native playback volume by two percentage points. At zero, the player outputs silence. **Ctrl+F** switches the audio filter while stopped. **Ctrl+E** exits.
 - Playback diagnostics are saved to `C:\netbook-player.log`. Copy the log before starting another track if reporting a playback problem.
 
+## Repository layout
+
+- `src/` contains the app, recognizer, audio engine, and tracker decoders.
+- `epoc/` contains Eikon resources, export definitions, and the SIS package definition.
+- `tools/` contains the build and icon generators.
+
 ## Build
 
 Use an ER5 SDK environment with `EPOCROOT` set to the SDK root, ARM EPOC GNU tools on PATH, `petran`, Wine32, and Python 3. Run this from the source directory in that environment:
 
 ```sh
-set -o pipefail
-tar -cf - *.cpp *.h commands.hrh *.def netbook.pkg netbook.rss make-aif.py make-icons.py |
-    sh ./build-remote.sh > patisonic-build.tar
+bash tools/build.sh
 tar -xf patisonic-build.tar
 ```
 
