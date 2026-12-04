@@ -8,11 +8,11 @@ def build_aif(mbm, uid, caption):
     if struct.unpack_from("<3I", mbm) != (0x10000037, 0x10000042, 0):
         raise ValueError("expected an ER5 file-store MBM")
     index = struct.unpack_from("<I", mbm, 16)[0]
-    if index != len(mbm) - 9 * 4:
+    if index != len(mbm) - 11 * 4:
         raise ValueError("invalid MBM index")
-    count, *offsets = struct.unpack_from("<9I", mbm, index)
-    if count != 8 or offsets[0] != 20:
-        raise ValueError("expected four bitmap/mask pairs")
+    count, *offsets = struct.unpack_from("<11I", mbm, index)
+    if count != 10 or offsets[0] != 20:
+        raise ValueError("expected five bitmap/mask pairs")
     for start, end in zip(offsets, offsets[1:] + [index]):
         length = struct.unpack_from("<I", mbm, start)[0]
         if start + length != end:
@@ -31,8 +31,8 @@ def build_aif(mbm, uid, caption):
     # Cardinality-coded counts, then little-endian offsets and language/width.
     directory = bytearray(b"\x02")
     directory.extend(struct.pack("<IH", caption_offset, 1))  # English
-    directory.append(8)
-    for offset, expected_width in zip(offsets[::2], (16, 24, 32, 48)):
+    directory.append(10)
+    for offset, expected_width in zip(offsets[::2], (9, 12, 24, 32, 48)):
         width = struct.unpack_from("<I", mbm, offset + 8)[0]
         if width != expected_width:
             raise ValueError(f"expected a {expected_width}-pixel icon")

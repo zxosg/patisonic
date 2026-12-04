@@ -30,7 +30,7 @@ arm-epoc-pe-ld -s --dll -e _E32Dll --base-file patisonic.bas -o patisonic.pe "$@
 arm-epoc-pe-dlltool --as=arm-epoc-pe-as --def recognizer.def --dllname 'patisonic[0f4e4251].rdl' --output-exp patisonic.exp --base-file patisonic.bas "$@"
 arm-epoc-pe-ld -s --dll -e _E32Dll -o patisonic.pe patisonic.exp "$@"
 petran patisonic.pe patisonic.rdl -nocall -uid1 0x10000079 -uid2 0x1000013e -uid3 0x0f4e4251
-wine "$EPOCROOT/epoc32/tools/bmconv.exe" aif.mbm /c8icon16.bmp /1mask16.bmp /c8icon24.bmp /1mask24.bmp /c8icon32.bmp /1mask32.bmp /c8icon48.bmp /1mask48.bmp
+wine "$EPOCROOT/epoc32/tools/bmconv.exe" aif.mbm /c8icon9.bmp /1mask9.bmp /c8icon12.bmp /1mask12.bmp /c8icon24.bmp /1mask24.bmp /c8icon32.bmp /1mask32.bmp /c8icon48.bmp /1mask48.bmp
 python3 make-aif.py
 wine "$EPOCROOT/epoc32/tools/makesis.exe" netbook.pkg netbook-music.sis
 wine "$EPOCROOT/epoc32/tools/makesis.exe" recognizer.pkg patisonic-rec.sis

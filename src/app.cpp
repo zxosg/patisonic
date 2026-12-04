@@ -1614,7 +1614,7 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.3 | Omega / Patisoners 2026"),
+            iEikonEnv->AlertWin(_L("PatiSonic 0.4.4 | Omega / Patisoners 2026"),
                 _L("Eikon, RDevSound and QL32 music engines | MIT license"));
             break;
         case EEikCmdExit:
