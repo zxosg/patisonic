@@ -47,6 +47,8 @@ The archive contains `netbook-music.sis`, which bundles the app and recognizer, 
 
 Omega / Patisoners 2026. AY, tracker and decompression code includes adaptations from [QL32](https://github.com/zxosg/ql32). The compiled STC implementation used the [ZXTune format code](https://github.com/vitamin-caig/zxtune/blob/develop/src/formats/chiptune/aym/soundtracker_compiled.cpp) as a reference. PatiSonic uses Eikon and the ER5 RDevSound API.
 
+See the [QL32 third-party notices for the `codex/mod-playback` branch](https://github.com/zxosg/ql32/blob/codex/mod-playback/THIRD_PARTY_NOTICES.md) for attribution and license notices for the upstream code.
+
 ## Backlog
 
 - Dual-chip Turbo Sound SQT playback.
