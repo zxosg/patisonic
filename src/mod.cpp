@@ -99,6 +99,16 @@ bool ModPlayer::open(const Byte* file, unsigned size, unsigned sampleRate) {
     return true;
 }
 
+void ModPlayer::trigger(Voice& voice, const Instrument* instrument, unsigned period, Word position) {
+    if (!instrument || !period) return;
+    voice.period = period;
+    voice.vibratoPhase = 0;
+    voice.triggered = instrument;
+    voice.position = position;
+    voice.playing = (position >> FractionBits) < instrument->length ? instrument : 0;
+    updateStep(voice, period);
+}
+
 void ModPlayer::updateStep(Voice& voice, unsigned period) {
     if (voice.playing && period)
         voice.step = divideWide(Wide(3546895) * FineTune[voice.playing->fineTune],
@@ -117,6 +127,23 @@ void ModPlayer::applyTickEffects() {
     for (unsigned i = 0; i < 4; ++i) {
         Voice& v = voices_[i];
         const unsigned p = v.parameter;
+        if (v.effect == 0xE) {
+            const unsigned sub = p >> 4;
+            const unsigned value = p & 15;
+            if (sub == 0xD && tick_ == value && value && v.delayedPeriod) {
+                if (v.delayedVolume && v.delayedInstrument)
+                    v.volume = v.delayedInstrument->volume;
+                trigger(v, v.delayedInstrument, v.delayedPeriod, 0);
+                v.delayedPeriod = 0;
+            } else if (sub == 0xC && tick_ == value) {
+                v.volume = 0;
+            } else if (sub == 9 && value && tick_ % value == 0) {
+                // Retrigger the last sounding instrument, even if it has ended.
+                const unsigned phase = v.vibratoPhase;
+                trigger(v, v.triggered, v.period, 0);
+                v.vibratoPhase = phase;
+            }
+        }
         if (v.effect == 0xA || v.effect == 5 || v.effect == 6) {
             const int volume = int(v.volume) + ((p >> 4) ? int(p >> 4) : -int(p & 15));
             v.volume = Byte(volume < 0 ? 0 : limit(unsigned(volume), 64));
@@ -158,6 +185,8 @@ void ModPlayer::startRow() {
         nextRow_ = 0;
     }
 
+    patternDelay_ = 0;
+    int loopRow = -1;
     int jumpOrder = -1;
     int breakRow = -1;
     for (unsigned i = 0; i < 4; ++i, event += 4) {
@@ -173,19 +202,21 @@ void ModPlayer::startRow() {
             if (parameter & 0xF0) voice.vibrato = (voice.vibrato & 15) | (parameter & 0xF0);
             if (parameter & 15) voice.vibrato = (voice.vibrato & 0xF0) | (parameter & 15);
         }
+        voice.delayedPeriod = 0;
+        const bool delay = effect == 0xE && (parameter >> 4) == 0xD && (parameter & 15);
         if (instrument) {
             voice.selected = &instruments_[instrument - 1];
-            voice.volume = voice.selected->volume;
+            if (!delay) voice.volume = voice.selected->volume;
         }
-        if (period && (effect == 3 || effect == 5))
+        if (delay) {
+            voice.delayedInstrument = voice.selected;
+            voice.delayedPeriod = period;
+            voice.delayedVolume = instrument != 0;
+        } else if (period && (effect == 3 || effect == 5)) {
             voice.target = period;
-        else if (period && voice.selected) {
-            voice.period = period;
-            voice.vibratoPhase = 0;
-            voice.playing = voice.selected;
-            voice.position = effect == 9 ? parameter * 256 * SampleUnit : 0;
-            if ((voice.position >> FractionBits) >= voice.playing->length)
-                voice.playing = 0;
+        } else if (period && voice.selected) {
+            const Word position = effect == 9 ? parameter * 256 * SampleUnit : 0;
+            trigger(voice, voice.selected, period, position);
         }
 
         updateStep(voice, voice.period);
@@ -201,6 +232,39 @@ void ModPlayer::startRow() {
         case 0xD:
             breakRow = limit((parameter >> 4) * 10 + (parameter & 15), 63);
             break;
+        case 0xE: {
+            const unsigned value = parameter & 15;
+            switch (parameter >> 4) {
+            case 1:
+                if (voice.period >= 113) voice.period = voice.period > 113 + value ? voice.period - value : 113;
+                updateStep(voice, voice.period);
+                break;
+            case 2:
+                if (voice.period && voice.period <= 856) voice.period = limit(voice.period + value, 856);
+                updateStep(voice, voice.period);
+                break;
+            case 6:
+                if (!value) voice.loopRow = row_;
+                else {
+                    if (!voice.loopCount) voice.loopCount = value + 1;
+                    if (--voice.loopCount) loopRow = voice.loopRow;
+                }
+                break;
+            case 0xA:
+                voice.volume = Byte(limit(voice.volume + value, 64));
+                break;
+            case 0xB:
+                voice.volume = Byte(voice.volume > value ? voice.volume - value : 0);
+                break;
+            case 0xC:
+                if (!value) voice.volume = 0;
+                break;
+            case 0xE:
+                if (!patternDelay_) patternDelay_ = value;
+                break;
+            }
+            break;
+        }
         case 0xF:
             if (parameter >= 32)
                 pendingTempo_ = parameter;
@@ -213,6 +277,9 @@ void ModPlayer::startRow() {
     if (jumpOrder >= 0 || breakRow >= 0) {
         nextOrder_ = jumpOrder >= 0 ? unsigned(jumpOrder) : order_ + 1;
         nextRow_ = breakRow >= 0 ? unsigned(breakRow) : 0;
+    } else if (loopRow >= 0) {
+        nextOrder_ = order_;
+        nextRow_ = unsigned(loopRow);
     }
 }
 
@@ -247,6 +314,14 @@ void ModPlayer::advanceTick() {
         return;
     }
     tick_ = 0;
+    if (patternDelay_) {
+        --patternDelay_;
+        return;
+    }
+    if (order_ != nextOrder_) {
+        for (unsigned i = 0; i < 4; ++i)
+            voices_[i].loopRow = voices_[i].loopCount = 0;
+    }
     order_ = nextOrder_;
     row_ = nextRow_;
     startRow();

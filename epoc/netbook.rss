@@ -69,7 +69,7 @@ RESOURCE MENU_PANE r_music_about
 
 RESOURCE DIALOG r_player_playlist
     {
-    flags = EEikDialogFlagWait;
+    flags = EEikDialogFlagWait | EEikDialogFlagNotifyEsc;
     title = "Playlist";
     buttons = r_playlist_buttons;
     items =

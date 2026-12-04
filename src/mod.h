@@ -21,11 +21,16 @@ private:
     struct Voice {
         const Instrument* selected;
         const Instrument* playing;
+        const Instrument* triggered;
+        const Instrument* delayedInstrument;
         Word position, step;
         Byte volume;
         unsigned period, target, effect, parameter, portamento, vibrato, vibratoPhase;
+        unsigned delayedPeriod, loopRow, loopCount;
+        bool delayedVolume;
     };
 
+    void trigger(Voice& voice, const Instrument* instrument, unsigned period, Word position);
     void updateStep(Voice& voice, unsigned period);
     void applyTickEffects();
     void startRow();
@@ -37,6 +42,7 @@ private:
     Voice voices_[4];
     unsigned sampleRate_, tickSamplesLeft_;
     unsigned order_, row_, nextOrder_, nextRow_, tick_, speed_, tempo_, pendingTempo_;
+    unsigned patternDelay_;
     bool active_;
     volatile int* channelLevels_;
 };

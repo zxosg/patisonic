@@ -19,9 +19,11 @@ when opening a file.
 ## Playback and playlists
 
 - Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, and four-channel `M.K.` MOD.
-- MOD supports the common pitch, vibrato and volume effects. Many extended `Exx` commands remain unsupported. Turbo Sound SQT and YM digi-drums and timer effects are unsupported.
+- MOD supports common pitch, vibrato and volume effects, plus fine slides, pattern loops and delay, note cut and delay, and retrigger. Other extended `Exx` commands remain unsupported. YM digi-drums and timer effects are unsupported.
 - **Ctrl+O** opens a file. **Ctrl+L** opens the playlist. Add folders or files, search by filename or extension, and load or save M3U playlists. **Delete** removes entries from the queue.
 - **Up/Down** adjust native playback volume by two percentage points. At zero, the player outputs silence. **Ctrl+F** switches the audio filter while stopped. **Ctrl+E** exits.
+- Shuffle visits every queued entry once per cycle during automatic advance and Next. Previous retraces playback history. Selecting a track directly can revisit it, and changing the queue starts a new shuffle cycle.
+- A normal exit saves the full queue, selected track, search, scroll position, volume, filter, and shuffle setting. Launch restores the session without starting playback. Shuffle history starts fresh each session.
 - Playback diagnostics are saved to `C:\netbook-player.log`. Copy the log before starting another track if reporting a playback problem.
 
 ## Repository layout
@@ -44,3 +46,7 @@ The archive contains `netbook-music.sis`, which bundles the app and recognizer, 
 ## Credits
 
 Omega / Patisoners 2026. AY, tracker and decompression code includes adaptations from [QL32](https://github.com/zxosg/ql32). The compiled STC implementation used the [ZXTune format code](https://github.com/vitamin-caig/zxtune/blob/develop/src/formats/chiptune/aym/soundtracker_compiled.cpp) as a reference. PatiSonic uses Eikon and the ER5 RDevSound API.
+
+## Backlog
+
+- Dual-chip Turbo Sound SQT playback.

@@ -1,3 +1,4 @@
+#include "shuffle.h"
 #include <coemain.h>
 #include <coecntrl.h>
 #include <eikapp.h>
@@ -142,7 +143,8 @@ class CMusicUi : public CEikAppUi
 public:
     CMusicUi() : iView(0), iPoll(0), iQueue(0), iQueueIndex(0),
                  iStacked(EFalse), iClosing(EFalse), iWorkerActive(EFalse),
-                 iNavigateOnStop(EFalse), iShuffle(EFalse), iClosePolls(0), iRandom(1) {}
+                 iNavigateOnStop(EFalse), iShuffle(EFalse), iClosePolls(0),
+                 iPlaylistRow(-1), iPlaylistTop(-1) {}
     void ConstructL();
     ~CMusicUi();
     void HandleCommandL(TInt aCommand);
@@ -168,7 +170,9 @@ private:
     TBool LoadTrackL(const TDesC& aPath);
     void LoadSettings();
     void SaveSettings();
-    TInt ShuffledNext();
+    void RestorePlaylistL(RFile& aFile);
+    TInt SavePlaylist(RFile& aFile) const;
+    void ResetPlaylistPosition();
     void PlaylistL(TBool aRemove = EFalse);
     void EditPlaylistL(TBool aRemove);
     void SearchPlaylistL();
@@ -193,7 +197,8 @@ private:
     TBool iNavigateOnStop;
     TBool iShuffle;
     TInt iClosePolls;
-    TUint iRandom;
+    TShuffleQueue iShuffleQueue;
+    TInt iPlaylistRow, iPlaylistTop;
     TFileName iLastFolder;
     TFileName iPendingOpen;
     RThread iThread;
@@ -726,8 +731,9 @@ void CMusicUi::ConstructL()
     AddToStackL(iView);
     iStacked = ETrue;
     iStatus.Copy(_L("Ready"));
-    iRandom = User::TickCount();
-    LoadSettings();
+    iShuffleQueue.Seed(User::TickCount());
+    TRAPD(settingsError, LoadSettings());
+    (void)settingsError;
     Refresh();
     }
 
@@ -833,8 +839,13 @@ TBool CMusicUi::LoadTrackL(const TDesC& path)
             continue;
         item.Append((*entries)[i].iName);
         if (item.CompareF(path) == 0)
+            {
+            if (queue->Count() == TShuffleQueue::KTrackLimit)
+                queue->Delete(queue->Count() - 1);
             selected = queue->Count();
-        queue->AppendL(item);
+            }
+        if (queue->Count() < TShuffleQueue::KTrackLimit)
+            queue->AppendL(item);
         }
     CleanupStack::Pop();
     CleanupStack::PopAndDestroy();
@@ -846,6 +857,7 @@ TBool CMusicUi::LoadTrackL(const TDesC& path)
         }
     delete iQueue;
     iQueue = queue;
+    ResetPlaylistPosition();
     iQueueIndex = selected;
     iTrack = path;
     iState.iElapsedSeconds = 0;
@@ -869,11 +881,19 @@ void CMusicUi::LoadSettings()
     if (file.Open(fs, KSettingsPath, EFileRead) != KErrNone) return;
     TPckgBuf<TPlayerSettings> data;
     const TInt error = file.Read(data);
-    file.Close();
-    if (error != KErrNone || data.Length() != sizeof(TPlayerSettings)) return;
+    CleanupClosePushL(file);
+    if (error != KErrNone || data.Length() != sizeof(TPlayerSettings))
+        {
+        CleanupStack::PopAndDestroy();
+        return;
+        }
     const TPlayerSettings& settings = data();
-    if ((settings.iVersion != 1 && settings.iVersion != 2) ||
-        settings.iLength < 0 || settings.iLength > 256) return;
+    if (settings.iVersion < 1 || settings.iVersion > 3 ||
+        settings.iLength < 0 || settings.iLength > 256)
+        {
+        CleanupStack::PopAndDestroy();
+        return;
+        }
     if (settings.iVersion == 1)
         {
         const TInt legacyPercent[] = {0, 6, 9, 14, 21, 32, 47, 63, 81, 100};
@@ -889,6 +909,20 @@ void CMusicUi::LoadSettings()
         const TPtrC path(settings.iPath, settings.iLength);
         TParsePtrC parsed(path);
         iLastFolder = parsed.DriveAndPath();
+        }
+    if (settings.iVersion == 3)
+        {
+        TRAPD(queueError, RestorePlaylistL(file));
+        if (queueError == KErrNone)
+            {
+            CleanupStack::PopAndDestroy();
+            return;
+            }
+        }
+    CleanupStack::PopAndDestroy();
+    if (settings.iLength)
+        {
+        const TPtrC path(settings.iPath, settings.iLength);
         TEntry entry;
         if (fs.Entry(path, entry) == KErrNone && !entry.IsDir())
             {
@@ -904,7 +938,7 @@ void CMusicUi::SaveSettings()
     TPckgBuf<TPlayerSettings> data;
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
-    settings.iVersion = 2;
+    settings.iVersion = 3;
     settings.iVolume = iState.iVolume;
     settings.iFiltered = iState.iFiltered;
     settings.iShuffle = iShuffle;
@@ -917,18 +951,86 @@ void CMusicUi::SaveSettings()
     RFile file;
     if (file.Replace(fs, KTempSettings, EFileWrite) != KErrNone) return;
     TInt error = file.Write(data);
+    if (error == KErrNone) error = SavePlaylist(file);
     if (error == KErrNone) error = file.Flush();
     file.Close();
     if (error == KErrNone) fs.Replace(KTempSettings, KSettingsPath);
     }
 
-TInt CMusicUi::ShuffledNext()
+void CMusicUi::ResetPlaylistPosition()
     {
-    const TInt count = iQueue->Count();
-    if (count < 2) return iQueueIndex;
-    iRandom = 1664525u * iRandom + 1013904223u;
-    const TInt offset = 1 + (iRandom >> 8) % (count - 1);
-    return (iQueueIndex + offset) % count;
+    iShuffleQueue.Reset();
+    iPlaylistRow = iPlaylistTop = -1;
+    iPlaylistSearch.Zero();
+    }
+
+struct TPlaylistSession
+    {
+    TInt iCount, iSelected, iRow, iTop, iSearchLength;
+    TText iSearch[64];
+    };
+
+void CMusicUi::RestorePlaylistL(RFile& file)
+    {
+    TPckgBuf<TPlaylistSession> header;
+    User::LeaveIfError(file.Read(header));
+    if (header.Length() != sizeof(TPlaylistSession)) User::Leave(KErrCorrupt);
+    const TPlaylistSession& saved = header();
+    if (saved.iCount < 0 || saved.iCount > TShuffleQueue::KTrackLimit ||
+        saved.iSelected < 0 || saved.iSelected >= Max(1, saved.iCount) ||
+        saved.iSearchLength < 0 || saved.iSearchLength > 64)
+        User::Leave(KErrCorrupt);
+
+    CArrayFixFlat<TFileName>* queue = new(ELeave) CArrayFixFlat<TFileName>(16);
+    CleanupStack::PushL(queue);
+    for (TInt i = 0; i < saved.iCount; ++i)
+        {
+        TPckgBuf<TUint16> length;
+        User::LeaveIfError(file.Read(length));
+        TFileName path;
+        if (length.Length() != sizeof(TUint16) || !length() || length() > path.MaxLength())
+            User::Leave(KErrCorrupt);
+        path.SetLength(length());
+        const TInt bytes = path.Size();
+        TPtr8 raw(reinterpret_cast<TUint8*>(&path[0]), 0, bytes);
+        User::LeaveIfError(file.Read(raw));
+        if (raw.Length() != bytes || TrackFormat(path) == EUnsupported)
+            User::Leave(KErrCorrupt);
+        queue->AppendL(path);
+        }
+    CleanupStack::Pop();
+    delete iQueue;
+    iQueue = queue;
+    ResetPlaylistPosition();
+    iQueueIndex = saved.iSelected;
+    iTrack.Zero();
+    if (queue->Count()) iTrack.Copy(queue->At(iQueueIndex));
+    iPlaylistSearch.Copy(TPtrC(saved.iSearch, saved.iSearchLength));
+    iPlaylistRow = Max(-1, Min(saved.iRow, saved.iCount - 1));
+    iPlaylistTop = Max(-1, Min(saved.iTop, saved.iCount - 1));
+    }
+
+TInt CMusicUi::SavePlaylist(RFile& file) const
+    {
+    TPckgBuf<TPlaylistSession> header;
+    TPlaylistSession& state = header();
+    Mem::FillZ(&state, sizeof(state));
+    state.iCount = iQueue ? Min(iQueue->Count(), TInt(TShuffleQueue::KTrackLimit)) : 0;
+    state.iSelected = state.iCount ? Min(iQueueIndex, state.iCount - 1) : 0;
+    state.iRow = iPlaylistRow;
+    state.iTop = iPlaylistTop;
+    state.iSearchLength = iPlaylistSearch.Length();
+    Mem::Copy(state.iSearch, iPlaylistSearch.Ptr(), iPlaylistSearch.Size());
+    TInt error = file.Write(header);
+    for (TInt i = 0; i < state.iCount && error == KErrNone; ++i)
+        {
+        const TFileName& path = iQueue->At(i);
+        const TPckgBuf<TUint16> length(path.Length());
+        error = file.Write(length);
+        if (error == KErrNone)
+            error = file.Write(TPtrC8(reinterpret_cast<const TUint8*>(path.Ptr()), path.Size()));
+        }
+    return error;
     }
 
 void CMusicUi::PlayPause()
@@ -1096,14 +1198,14 @@ private:
         }
     TBool OkToExitL(TInt button)
         {
+        const TInt row = List()->CurrentItemIndex();
+        iVisibleRow = row;
+        iTopRow = List()->TopItemIndex();
         iAction = button;
         if (button == EEikBidOk || button == KPlaylistDelete)
             {
-            const TInt row = List()->CurrentItemIndex();
             if (row < 0 || row >= MdcaCount()) return EFalse;
             iSelection = iRows.At(row);
-            iVisibleRow = row;
-            iTopRow = List()->TopItemIndex();
             }
         return ETrue;
         }
@@ -1188,8 +1290,8 @@ void CMusicUi::PlaylistL(TBool remove)
 
 void CMusicUi::EditPlaylistL(TBool remove)
     {
-    TInt visibleRow = -1;
-    TInt topRow = -1;
+    TInt& visibleRow = iPlaylistRow;
+    TInt& topRow = iPlaylistTop;
     for (;;)
         {
         CArrayFixFlat<TInt>* rows = new(ELeave) CArrayFixFlat<TInt>(16);
@@ -1215,6 +1317,7 @@ void CMusicUi::EditPlaylistL(TBool remove)
             case EEikBidOk:
                 if (!remove)
                     {
+                    if (iShuffle) iShuffleQueue.Select(iQueue->Count(), iQueueIndex, selection);
                     SelectTrack(selection);
                     return;
                     }
@@ -1255,6 +1358,7 @@ void CMusicUi::RemovePlaylistEntry(TInt index)
     {
     if (index < 0 || index >= iQueue->Count()) return;
     iQueue->Delete(index);
+    iShuffleQueue.Reset();
     if (index < iQueueIndex)
         {
         --iQueueIndex;
@@ -1279,7 +1383,7 @@ void CMusicUi::RemovePlaylistEntry(TInt index)
     if (!Active()) iStatus.Copy(_L("Ready"));
     }
 
-static const TInt KPlaylistLimit = 1024;
+static const TInt KPlaylistLimit = TShuffleQueue::KTrackLimit;
 static const TInt KM3uBytes = KPlaylistLimit * 258 + 8;
 
 static void AppendUniqueL(CArrayFixFlat<TFileName>& queue, const TFileName& name)
@@ -1429,6 +1533,7 @@ void CMusicUi::PlaylistFileL(TBool save)
     iLastFolder.Copy(parsed.DriveAndPath());
     delete iQueue;
     iQueue = loaded;
+    ResetPlaylistPosition();
     iQueueIndex = 0;
     iTrack = iQueue->At(0);
     iPlaylistSearch.Zero();
@@ -1444,7 +1549,7 @@ void CMusicUi::Navigate(TInt direction)
         iStatus.Copy(_L("Open a music file first."));
         return;
         }
-    TInt next = iShuffle && direction > 0 ? ShuffledNext() : iQueueIndex + direction;
+    TInt next = iShuffle ? iShuffleQueue.Step(iQueue->Count(), iQueueIndex, direction) : iQueueIndex + direction;
     if (next < 0)
         next = iQueue->Count() - 1;
     else if (next >= iQueue->Count())
@@ -1544,7 +1649,7 @@ void CMusicUi::Update()
         if (result == KErrNone && iState.iCompleted && iState.iAction == EPlayAudio &&
             iQueue && (iShuffle ? iQueue->Count() > 1 : iQueueIndex + 1 < iQueue->Count()))
             {
-            iQueueIndex = iShuffle ? ShuffledNext() : iQueueIndex + 1;
+            iQueueIndex = iShuffle ? iShuffleQueue.Step(iQueue->Count(), iQueueIndex, 1) : iQueueIndex + 1;
             iTrack = iQueue->At(iQueueIndex);
             StartTrack();
             Refresh();
@@ -1600,7 +1705,7 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerRemoveEntry:
             PlaylistL(ETrue);
             break;
-        case EPlayerShuffle: iShuffle = !iShuffle; break;
+        case EPlayerShuffle: iShuffle = !iShuffle; iShuffleQueue.Reset(); break;
         case EPlayerPrevious: Navigate(-1); break;
         case EPlayerNext: Navigate(1); break;
         case EPlayerPlay: PlayPause(); break;
@@ -1614,7 +1719,7 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.5 | Omega / Patisoners 2026"),
+            iEikonEnv->AlertWin(_L("PatiSonic 0.4.6 | Omega / Patisoners 2026"),
                 _L("Eikon, RDevSound and QL32 music engines | MIT license"));
             break;
         case EEikCmdExit:
