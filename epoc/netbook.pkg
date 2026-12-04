@@ -1,5 +1,5 @@
 &EN
-#{"PatiSonic"},(0x0F4E4250),0,4,1
-"netbook.app"-"!:\system\apps\PatiSonic\netbook.app"
-"netbook.rsc"-"!:\system\apps\PatiSonic\netbook.rsc"
-"netbook.aif"-"!:\system\apps\PatiSonic\netbook.aif"
+#{"PatiSonic"},(0x0F4E4250),0,4,2
+"PatiSonic.app"-"!:\system\apps\PatiSonic\PatiSonic.app"
+"PatiSonic.rsc"-"!:\system\apps\PatiSonic\PatiSonic.rsc"
+"PatiSonic.aif"-"!:\system\apps\PatiSonic\PatiSonic.aif"

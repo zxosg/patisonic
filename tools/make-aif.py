@@ -43,5 +43,5 @@ def build_aif(mbm, uid, caption):
     return uids + struct.pack("<II", checksum, directory_offset) + body + encoded + directory
 
 
-Path("netbook.aif").write_bytes(
+Path("PatiSonic.aif").write_bytes(
     build_aif(Path("aif.mbm").read_bytes(), 0x0F4E4250, "PatiSonic"))
