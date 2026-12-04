@@ -165,7 +165,7 @@ private:
     void OpenL();
     TBool ProcessCommandParametersL(TApaCommand aCommand, TFileName& aPath, const TDesC8& aTail);
     void OpenFileL(const TDesC& aPath);
-    void LoadTrackL(const TDesC& aPath);
+    TBool LoadTrackL(const TDesC& aPath);
     void LoadSettings();
     void SaveSettings();
     TInt ShuffledNext();
@@ -772,7 +772,7 @@ void CMusicUi::OpenFileL(const TDesC& path)
         }
     else
         {
-        LoadTrackL(path);
+        if (LoadTrackL(path)) StartTrack();
         Refresh();
         }
     }
@@ -793,19 +793,19 @@ void CMusicUi::OpenL()
     LoadTrackL(path);
     }
 
-void CMusicUi::LoadTrackL(const TDesC& path)
+TBool CMusicUi::LoadTrackL(const TDesC& path)
     {
     if (TrackFormat(path) == EUnsupported)
         {
         iStatus.Copy(_L("Choose a VTX, PT3, YM, MOD, SQT or STC file."));
-        return;
+        return EFalse;
         }
     TParsePtrC parsed(path);
     TFileName pattern(parsed.DriveAndPath());
     if (pattern.Length() == pattern.MaxLength())
         {
         iStatus.Copy(_L("Folder path is too long."));
-        return;
+        return EFalse;
         }
     iLastFolder = pattern;
     pattern.Append('*');
@@ -818,7 +818,7 @@ void CMusicUi::LoadTrackL(const TDesC& path)
         {
         delete entries;
         iStatus.Copy(_L("Could not read the music folder."));
-        return;
+        return EFalse;
         }
     CleanupStack::PushL(entries);
     CArrayFixFlat<TFileName>* queue = new(ELeave) CArrayFixFlat<TFileName>(16);
@@ -842,7 +842,7 @@ void CMusicUi::LoadTrackL(const TDesC& path)
         {
         delete queue;
         iStatus.Copy(_L("No supported music files in this folder."));
-        return;
+        return EFalse;
         }
     delete iQueue;
     iQueue = queue;
@@ -851,6 +851,7 @@ void CMusicUi::LoadTrackL(const TDesC& path)
     iState.iElapsedSeconds = 0;
     iState.iTotalSeconds = -1;
     iStatus.Copy(_L("Ready"));
+    return ETrue;
     }
 
 _LIT(KSettingsPath, "C:\\System\\Data\\PatiSonic.ini");
@@ -1525,8 +1526,10 @@ void CMusicUi::Update()
             {
             const TFileName path(iPendingOpen);
             iPendingOpen.Zero();
-            TRAPD(loadError, LoadTrackL(path));
-            if (loadError != KErrNone)
+            TBool loaded = EFalse;
+            TRAPD(loadError, loaded = LoadTrackL(path));
+            if (loaded) StartTrack();
+            else if (loadError != KErrNone)
                 iStatus.Format(_L("Open error %d"), loadError);
             Refresh();
             return;
@@ -1611,7 +1614,7 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.0 | Omega / Patisoners 2026"),
+            iEikonEnv->AlertWin(_L("PatiSonic 0.4.1 | Omega / Patisoners 2026"),
                 _L("Eikon, RDevSound and QL32 music engines | MIT license"));
             break;
         case EEikCmdExit:

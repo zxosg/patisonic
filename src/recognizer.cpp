@@ -10,10 +10,7 @@ private:
         {
         if (TrackFormat(*iFullFileName) == EUnsupported)
             return ENotRecognized;
-        // Don't claim files unless the associated player is installed.
-        TApaAppEntry app;
-        if (iFileRecognizer->AppLocator()->GetAppEntryByUid(app, KPlayerUid) != KErrNone)
-            return ENotRecognized;
+        // System calls this for each candidate file. Resolve the app only on open.
         iAppUid = KPlayerUid;
         iRecognizedType = EDoc;
         return EDoc;

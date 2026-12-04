@@ -5,7 +5,7 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 cd "$d"
 tar -xf -
-cp epoc/* tools/make-aif.py tools/make-icons.py src/
+cp epoc/* tools/make-aif.py assets/icons/*.bmp src/
 cd src
 export WINEPREFIX="$d/wine" WINEDEBUG=-all
 include="$EPOCROOT/epoc32/include"
@@ -30,11 +30,11 @@ arm-epoc-pe-ld -s --dll -e _E32Dll --base-file patisonic.bas -o patisonic.pe "$@
 arm-epoc-pe-dlltool --as=arm-epoc-pe-as --def recognizer.def --dllname 'patisonic[0f4e4251].rdl' --output-exp patisonic.exp --base-file patisonic.bas "$@"
 arm-epoc-pe-ld -s --dll -e _E32Dll -o patisonic.pe patisonic.exp "$@"
 petran patisonic.pe patisonic.rdl -nocall -uid1 0x10000079 -uid2 0x1000013e -uid3 0x0f4e4251
-python3 make-icons.py
 wine "$EPOCROOT/epoc32/tools/bmconv.exe" aif.mbm /c8icon16.bmp /1mask16.bmp /c8icon24.bmp /1mask24.bmp /c8icon32.bmp /1mask32.bmp /c8icon48.bmp /1mask48.bmp
 python3 make-aif.py
 wine "$EPOCROOT/epoc32/tools/makesis.exe" netbook.pkg netbook-music.sis
+wine "$EPOCROOT/epoc32/tools/makesis.exe" recognizer.pkg patisonic-rec.sis
 wineserver -w
-for file in netbook.app netbook.rsc netbook.aif patisonic.rdl netbook-music.sis; do test -s "$file"; done
+for file in netbook.app netbook.rsc netbook.aif patisonic.rdl netbook-music.sis patisonic-rec.sis; do test -s "$file"; done
 } >&2
-tar -cf - netbook.app netbook.rsc netbook.aif patisonic.rdl netbook-music.sis
+tar -cf - netbook.app netbook.rsc netbook.aif patisonic.rdl netbook-music.sis patisonic-rec.sis

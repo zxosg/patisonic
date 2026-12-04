@@ -3,5 +3,5 @@
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 output=${1:-patisonic-build.tar}
-tar -C "$root" -cf - src epoc tools/make-aif.py tools/make-icons.py |
+tar -C "$root" -cf - src epoc assets/icons tools/make-aif.py |
     sh "$root/tools/build-remote.sh" > "$output"

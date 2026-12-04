@@ -6,7 +6,15 @@ PatiSonic is a compact tracker and chiptune player for ARM Psion netBooks runnin
 
 Download the SIS from [Releases](https://github.com/zxosg/patisonic/releases), transfer it to your netBook, and open it. If an upgrade reports **Not Found**, close PatiSonic, remove the old version in **Control Panel → Add/remove**, and retry. The player starts from Extras.
 
-Version 0.4.0 installs `patisonic.rdl` in `\System\Recogs\`. Opening a music file with a supported extension from the System file manager is intended to launch PatiSonic and cue the track. Press **Play** to start it. The recognizer selects tracks by extension, and the player checks file contents during playback. Recognition on the physical netBook, including conflicts with other installed recognizers, is pending verification.
+**Upgrading from 0.4.0:** remove it via Add/remove before installing 0.4.1.
+This removes the old recognizer and old `\System\Apps\netbook\` installation.
+The new app uses `\System\Apps\PatiSonic\`.
+
+File recognition is an optional preview in `PATI-REC.SIS`. Install it only
+after installing the player. Opening a supported music file from System
+starts playback. The recognizer checks the suffix while browsing and looks up
+PatiSonic only when opening a file. If browsing slows again, remove
+**PatiSonic File Recognizer** via Add/remove.
 
 ## Playback and playlists
 
@@ -31,7 +39,7 @@ bash tools/build.sh
 tar -xf patisonic-build.tar
 ```
 
-The archive contains `netbook-music.sis`, the application, resources, icon, and recognizer. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
+The archive contains `netbook-music.sis`, the optional `patisonic-rec.sis`, and the compiled components. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
 
 ## Credits
 
