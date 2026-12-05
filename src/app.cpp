@@ -108,8 +108,7 @@ private:
     TRect GridRect(TInt aLeft, TInt aTop, TInt aRight, TInt aBottom) const;
     TBool iDragging;
     TBool iClosePressed;
-    TPoint iDragStartScreen;
-    TRect iDragStartRect;
+    TPoint iDragGrabOffset;
     CMusicUi& iUi;
     CFieldValue* iMixer;
     CFieldValue* iFilter;
@@ -478,8 +477,7 @@ void CMusicView::HandlePointerEventL(const TPointerEvent& event)
         event.iPosition.iX < Rect().Width() - 17)
         {
         iDragging = ETrue;
-        iDragStartRect = Rect();
-        iDragStartScreen = PositionRelativeToScreen() + event.iPosition;
+        iDragGrabOffset = event.iPosition;
         SetPointerCapture();
         return;
         }
@@ -490,10 +488,11 @@ void CMusicView::HandlePointerEventL(const TPointerEvent& event)
         }
     if (event.iType == TPointerEvent::EDrag)
         {
-        const TPoint current = PositionRelativeToScreen() + event.iPosition;
-        TRect moved = iDragStartRect;
-        moved.Move(current - iDragStartScreen);
-        SetRectL(moved);
+        // The pointer is reported in window coordinates. Move the window
+        // without resetting its extent or laying out its children again.
+        const TPoint target = Position() + event.iPosition - iDragGrabOffset;
+        if (target != Position())
+            SetPosition(target);
         return;
         }
     if (event.iType == TPointerEvent::EButton1Up)
@@ -1719,7 +1718,7 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.6 | Omega / Patisoners 2026"),
+            iEikonEnv->AlertWin(_L("PatiSonic 0.4.7 | Omega / Patisoners 2026"),
                 _L("Eikon, RDevSound and QL32 music engines | MIT license"));
             break;
         case EEikCmdExit:
