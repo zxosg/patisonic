@@ -55,7 +55,8 @@ RESOURCE MENU_PANE r_music_settings
     items =
         {
         MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
-        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; }
+        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
         };
     }
 

@@ -4,26 +4,21 @@ PatiSonic is a compact tracker and chiptune player for ARM Psion netBooks runnin
 
 ## Install
 
-Download the SIS from [Releases](https://github.com/zxosg/patisonic/releases), transfer it to your netBook, and open it. If an upgrade reports **Not Found**, close PatiSonic, remove the old version in **Control Panel → Add/remove**, and retry. The player starts from Extras.
+Download the SIS for the version you want from [Releases](https://github.com/zxosg/patisonic/releases), transfer it to your netBook, and open it. Start PatiSonic from **Extras**, or open a supported music file from **System** to start playback directly.
 
-**Upgrading from 0.4.0 or 0.4.1:** remove the old PatiSonic package through
-Add/remove before installing the current version. The new package installs `PatiSonic.app`,
-`PatiSonic.rsc`, and `PatiSonic.aif` in `\System\Apps\PatiSonic\`.
+The SIS installs the app under `\System\Apps\PatiSonic\` and the recognizer under `\System\Recogs\`. The recognizer selects files by extension. The player validates their contents when playback starts.
 
-The main SIS includes the file recognizer. If you previously installed the
-separate **PatiSonic File Recognizer** package, remove it in Add/remove before
-installing 0.4.5. Opening a supported music file from System starts playback.
-The recognizer checks the suffix while browsing and looks up PatiSonic only
-when opening a file.
+Before upgrading from 0.4.0 or 0.4.1, remove the old PatiSonic package through **Control Panel → Add/remove**. If you installed **PatiSonic File Recognizer** as a separate package, remove it before installing a combined release (0.4.5 or later). If another upgrade reports **Not Found**, close PatiSonic, remove the old app package, and retry.
 
 ## Playback and playlists
 
-- Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, and four-channel `M.K.` MOD.
+- Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, and four-channel `M.K.` MOD up to 512 KiB. MOD and SQT playback have a 10-minute limit.
 - MOD supports common pitch, vibrato and volume effects, plus fine slides, pattern loops and delay, note cut and delay, and retrigger. Other extended `Exx` commands remain unsupported. YM digi-drums and timer effects are unsupported.
-- **Ctrl+O** opens a file. **Ctrl+L** opens the playlist. Add folders or files, search by filename or extension, and load or save M3U playlists. **Delete** removes entries from the queue.
+- **Ctrl+O** opens a file. **Ctrl+L** opens the playlist. Add folders or files, search by filename or extension, and load or save M3U playlists. To add a folder, choose any file inside it. The queue holds up to 1,024 entries. Load an M3U while playback is stopped. **Delete** removes the selected queue entry and leaves the music file on disk.
 - **Up/Down** adjust native playback volume by two percentage points. At zero, the player outputs silence. **Ctrl+F** switches the audio filter while stopped. **Ctrl+E** exits.
-- Shuffle visits every queued entry once per cycle during automatic advance and Next. Previous retraces playback history. Selecting a track directly can revisit it, and changing the queue starts a new shuffle cycle.
+- Shuffle visits every queued entry once per cycle during automatic advance and Next. Previous retraces playback history, and Next follows that history forward before drawing a new track. Selecting a track directly can revisit it, and changing the queue starts a new shuffle cycle.
 - A normal exit saves the full queue, selected track, search, scroll position, volume, filter, and shuffle setting. Launch restores the session without starting playback. Shuffle history starts fresh each session.
+- **Settings → Always on top** keeps the player visible while another app has focus. Tap the floating player to return keyboard and menu focus to PatiSonic. The setting is off by default and is saved on exit.
 - Playback diagnostics are saved to `C:\netbook-player.log`. Copy the log before starting another track if reporting a playback problem.
 
 ## Repository layout
@@ -31,17 +26,18 @@ when opening a file.
 - `src/` contains the app, recognizer, audio engine, and tracker decoders.
 - `epoc/` contains Eikon resources, export definitions, and the SIS package definition.
 - `tools/` contains the build and icon generators.
+- `assets/icons/` contains the artwork and the five icon and mask pairs used by the build.
 
 ## Build
 
-Use an ER5 SDK environment with `EPOCROOT` set to the SDK root, ARM EPOC GNU tools on PATH, `petran`, Wine32, and Python 3. Run this from the source directory in that environment:
+Use an ER5 SDK environment with `EPOCROOT` set to the SDK root, ARM EPOC GNU tools on PATH, `petran`, Wine32, and Python 3. Run these commands from the repository root in that environment.
 
 ```sh
 bash tools/build.sh
 tar -xf patisonic-build.tar
 ```
 
-The archive contains `netbook-music.sis`, which bundles the app and recognizer, plus the compiled components. Application UID `0x0F4E4250`; recognizer UID `0x0F4E4251`.
+The archive contains `netbook-music.sis`, which bundles the app and recognizer, plus the compiled components. The application UID is `0x0F4E4250`, and the recognizer UID is `0x0F4E4251`. The build uses the checked-in icon bitmaps. To regenerate them from the PNG artwork, run `python3 tools/make-icons.py` with FFmpeg on PATH.
 
 ## Credits
 

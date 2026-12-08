@@ -27,6 +27,7 @@
 
 
 class CMusicUi;
+class CPlayerOverlay;
 static void FormatClock(TInt aSeconds, TBuf<16>& aText);
 
 // Values use explicit window coordinates and the same baseline as captions.
@@ -44,11 +45,9 @@ public:
         iAlign = align;
         SetRectL(box);
         }
-private:
-    void Draw(const TRect&) const
+    void Paint(CWindowGc& gc) const
         {
         if (!iFont) return;
-        CWindowGc& gc = SystemGc();
         gc.SetPenStyle(CGraphicsContext::ENullPen);
         gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
         gc.SetBrushColor(iBackground);
@@ -60,6 +59,8 @@ private:
         gc.DrawText(iText, Rect(), iBaseline - Rect().iTl.iY, iAlign, 1);
         gc.DiscardFont();
         }
+private:
+    void Draw(const TRect&) const { Paint(SystemGc()); }
     const CFont* iFont;
     TInt iBaseline;
     TRgb iBackground;
@@ -74,6 +75,7 @@ public:
         { for (TInt i = 0; i < 4; ++i) iChannel[i] = 0; }
     void ConstructL(const CCoeControl& aParent);
     void SetLevels(TInt aOutput, const TInt* aChannels, TInt aCount);
+    void Paint(CWindowGc& aGc) const;
 private:
     void Draw(const TRect& aRect) const;
     TInt iMaster;
@@ -92,8 +94,10 @@ public:
     void ConstructL(const TRect& aRect);
     ~CMusicView();
     void RefreshL();
+    void PaintOverlay(CWindowGc& aGc) const;
 private:
     void Draw(const TRect& aRect) const;
+    void PaintPanel(CWindowGc& aGc) const;
     void HandlePointerEventL(const TPointerEvent& aEvent);
     TKeyResponse OfferKeyEventL(const TKeyEvent& aKey, TEventCode aType);
     TInt CountComponentControls() const;
@@ -140,13 +144,14 @@ private:
 class CMusicUi : public CEikAppUi
     {
 public:
-    CMusicUi() : iView(0), iPoll(0), iQueue(0), iQueueIndex(0),
+    CMusicUi() : iView(0), iOverlay(0), iAlwaysOnTop(EFalse), iPoll(0), iQueue(0), iQueueIndex(0),
                  iStacked(EFalse), iClosing(EFalse), iWorkerActive(EFalse),
                  iNavigateOnStop(EFalse), iShuffle(EFalse), iClosePolls(0),
                  iPlaylistRow(-1), iPlaylistTop(-1) {}
     void ConstructL();
     ~CMusicUi();
     void HandleCommandL(TInt aCommand);
+    void ActivateFloatingPlayer();
     const TDesC& Track() const { return iTrack; }
     const TDesC& Status() const { return iStatus; }
     TInt Volume() const { return iState.Percent(); }
@@ -186,7 +191,11 @@ private:
     void Navigate(TInt aDirection);
     void Stop();
     void Refresh();
+    void HandleForegroundEventL(TBool aForeground);
+    void UpdateOverlayL();
     CMusicView* iView;
+    CPlayerOverlay* iOverlay;
+    TBool iAlwaysOnTop;
     CPeriodic* iPoll;
     CArrayFixFlat<TFileName>* iQueue;
     TInt iQueueIndex;
@@ -204,6 +213,101 @@ private:
     TPlayback iState;
     TFileName iTrack;
     TBuf<96> iStatus;
+    };
+
+// A separate Window Server session keeps overlay events out of Eikon's
+// normal event stream. The group never accepts keyboard focus.
+class CPlayerOverlay : public CActive
+    {
+public:
+    CPlayerOverlay(CMusicUi& ui, const CMusicView& view)
+        : CActive(EPriorityStandard), iUi(ui), iView(view), iGroup(0),
+          iWindow(0), iScreen(0), iGc(0), iVisible(EFalse), iTap(EFalse) {}
+    void ConstructL()
+        {
+        User::LeaveIfError(iWs.Connect());
+        iGroup = new(ELeave) RWindowGroup(iWs);
+        User::LeaveIfError(iGroup->Construct(1, EFalse));
+        iGroup->EnableReceiptOfFocus(EFalse);
+        iWindow = new(ELeave) RBackedUpWindow(iWs);
+        iScreen = new(ELeave) CWsScreenDevice(iWs);
+        User::LeaveIfError(iScreen->Construct());
+        User::LeaveIfError(iScreen->CreateContext(iGc));
+        User::LeaveIfError(iWindow->Construct(*iGroup, iScreen->DisplayMode(), 2));
+        User::LeaveIfError(iWindow->SetExtentErr(iView.PositionRelativeToScreen(), iView.Size()));
+        iWindow->MaintainBackup();
+        iWindow->SetShadowHeight(2);
+        iWindow->SetShadowDisabled(EFalse);
+        iWindow->SetPointerGrab(ETrue);
+        iWindow->SetVisible(EFalse);
+        iWindow->Activate();
+        CActiveScheduler::Add(this);
+        Listen();
+        }
+    ~CPlayerOverlay()
+        {
+        Cancel();
+        delete iGc;
+        delete iScreen;
+        if (iWindow) { iWindow->Close(); delete iWindow; }
+        if (iGroup) { iGroup->Close(); delete iGroup; }
+        iWs.Close();
+        }
+    void Show(TBool visible)
+        {
+        if (visible && !iVisible)
+            {
+            iWindow->SetPosition(iView.PositionRelativeToScreen());
+            iGroup->SetOrdinalPosition(0, 1);
+            }
+        if (visible != iVisible)
+            {
+            iTap = EFalse;
+            iVisible = visible;
+            iWindow->SetVisible(visible);
+            }
+        if (visible)
+            {
+            iGc->Activate(*iWindow);
+            iView.PaintOverlay(*iGc);
+            iGc->Deactivate();
+            }
+        iWs.Flush();
+        }
+private:
+    void Listen()
+        {
+        iWs.EventReady(&iStatus);
+        SetActive();
+        }
+    void DoCancel() { iWs.EventReadyCancel(); }
+    void RunL()
+        {
+        if (iStatus.Int() != KErrNone) return;
+        TWsEvent event;
+        iWs.GetEvent(event);
+        if (iVisible && event.Type() == EEventPointer)
+            {
+            const TPointerEvent& pointer = *event.Pointer();
+            if (pointer.iType == TPointerEvent::EButton1Down)
+                iTap = ETrue;
+            else if (pointer.iType == TPointerEvent::EButton1Up)
+                {
+                const TBool activate = iTap && TRect(TPoint(0,0), iView.Size()).Contains(pointer.iPosition);
+                iTap = EFalse;
+                if (activate) iUi.ActivateFloatingPlayer();
+                }
+            }
+        Listen();
+        }
+    CMusicUi& iUi;
+    const CMusicView& iView;
+    RWsSession iWs;
+    RWindowGroup* iGroup;
+    RBackedUpWindow* iWindow;
+    CWsScreenDevice* iScreen;
+    CWindowGc* iGc;
+    TBool iVisible, iTap;
     };
 
 void CLevelMeter::ConstructL(const CCoeControl& parent)
@@ -231,9 +335,10 @@ void CLevelMeter::SetLevels(TInt master, const TInt* channels, TInt count)
         DrawDeferred();
     }
 
-void CLevelMeter::Draw(const TRect&) const
+void CLevelMeter::Draw(const TRect&) const { Paint(SystemGc()); }
+
+void CLevelMeter::Paint(CWindowGc& gc) const
     {
-    CWindowGc& gc = SystemGc();
     const TPoint origin = Rect().iTl;
     gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
     gc.SetPenStyle(CGraphicsContext::ENullPen);
@@ -270,6 +375,8 @@ void CLevelMeter::Draw(const TRect&) const
 void CMusicView::ConstructL(const TRect& aRect)
     {
     CreateWindowL();
+    Window().SetShadowHeight(2);
+    Window().SetShadowDisabled(EFalse);
     Window().PointerFilter(EPointerFilterDrag, 0);
     SetRectL(aRect);
     TFontSpec font(_L("Arial"), 6 * 20); // Font height is in twips.
@@ -396,9 +503,10 @@ TInt CMusicView::MixerColumn(TInt index) const
     return columns[index];
     }
 
-void CMusicView::Draw(const TRect&) const
+void CMusicView::Draw(const TRect&) const { PaintPanel(SystemGc()); }
+
+void CMusicView::PaintPanel(CWindowGc& gc) const
     {
-    CWindowGc& gc = SystemGc();
     const TRect bounds(0, 0, Rect().Width(), Rect().Height());
     gc.SetPenStyle(CGraphicsContext::ENullPen);
     gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
@@ -448,6 +556,31 @@ void CMusicView::Draw(const TRect&) const
     gc.DrawText(_L("Format:"), TPoint(156, RowBaseline(51)));
     gc.DiscardFont();
     gc.DrawRect(bounds);
+    }
+
+void CMusicView::PaintOverlay(CWindowGc& gc) const
+    {
+    PaintPanel(gc);
+    const CFieldValue* fields[] = {iMixer, iFilter, iShuffleText, iVolumeText,
+        iTime, iTotal, iTrack, iFormat, iStatus};
+    for (TInt i = 0; i < 9; ++i) fields[i]->Paint(gc);
+    iMeter->Paint(gc);
+    const TPtrC labels[] = {_L("Open"), iLastPlaying == 1 ? _L("Pause") :
+        (iLastPlaying == 2 ? _L("Resume") : _L("Play")), _L("Stop"), _L("Prev"), _L("Next")};
+    gc.UseFont(iSmallFont);
+    gc.SetPenColor(TRgb(0,0,0));
+    gc.SetBrushStyle(CGraphicsContext::ESolidBrush);
+    gc.SetBrushColor(TRgb(200,204,230));
+    for (TInt i = 0; i < 5; ++i)
+        {
+        const TRect box = iButtons[i]->Rect();
+        gc.DrawRect(box);
+        gc.DrawText(labels[i], box, iSmallFont->AscentInPixels() +
+            Max(0, (box.Height() - iSmallFont->HeightInPixels()) / 2),
+            CGraphicsContext::ECenter);
+        }
+    gc.SetBrushStyle(CGraphicsContext::ENullBrush);
+    gc.DiscardFont();
     }
 
 void CMusicView::HandlePointerEventL(const TPointerEvent& event)
@@ -709,8 +842,36 @@ void CMusicUi::Refresh()
     if (iView)
         {
         TRAPD(error, iView->RefreshL());
+        TRAPD(overlayError, UpdateOverlayL());
+        (void)overlayError;
         (void)error;
         }
+    }
+
+void CMusicUi::UpdateOverlayL()
+    {
+    const TBool visible = iAlwaysOnTop && !iClosing &&
+        iEikonEnv->WsSession().GetFocusWindowGroup() != iEikonEnv->RootWin().Identifier();
+    if (visible && !iOverlay)
+        {
+        CPlayerOverlay* overlay = new(ELeave) CPlayerOverlay(*this, *iView);
+        CleanupStack::PushL(overlay);
+        overlay->ConstructL();
+        CleanupStack::Pop();
+        iOverlay = overlay;
+        }
+    if (iOverlay) iOverlay->Show(visible);
+    }
+
+void CMusicUi::HandleForegroundEventL(TBool)
+    {
+    if (iStacked) UpdateOverlayL();
+    }
+
+void CMusicUi::ActivateFloatingPlayer()
+    {
+    iEikonEnv->RootWin().SetOrdinalPosition(0);
+    iEikonEnv->WsSession().Flush();
     }
 
 void CMusicUi::ConstructL()
@@ -738,6 +899,7 @@ void CMusicUi::ConstructL()
 
 CMusicUi::~CMusicUi()
     {
+    delete iOverlay;
     if (iPoll)
         iPoll->Cancel();
     if (Active())
@@ -887,7 +1049,7 @@ void CMusicUi::LoadSettings()
         return;
         }
     const TPlayerSettings& settings = data();
-    if (settings.iVersion < 1 || settings.iVersion > 3 ||
+    if (settings.iVersion < 1 || settings.iVersion > 4 ||
         settings.iLength < 0 || settings.iLength > 256)
         {
         CleanupStack::PopAndDestroy();
@@ -902,14 +1064,15 @@ void CMusicUi::LoadSettings()
     else if (settings.iVolume >= 0 && settings.iVolume <= 100)
         iState.iVolume = settings.iVolume;
     iState.iFiltered = settings.iFiltered != 0;
-    iShuffle = settings.iShuffle != 0;
+    iShuffle = (settings.iShuffle & 1) != 0;
+    iAlwaysOnTop = settings.iVersion >= 4 && (settings.iShuffle & 2);
     if (settings.iLength)
         {
         const TPtrC path(settings.iPath, settings.iLength);
         TParsePtrC parsed(path);
         iLastFolder = parsed.DriveAndPath();
         }
-    if (settings.iVersion == 3)
+    if (settings.iVersion >= 3)
         {
         TRAPD(queueError, RestorePlaylistL(file));
         if (queueError == KErrNone)
@@ -937,10 +1100,10 @@ void CMusicUi::SaveSettings()
     TPckgBuf<TPlayerSettings> data;
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
-    settings.iVersion = 3;
+    settings.iVersion = 4;
     settings.iVolume = iState.iVolume;
     settings.iFiltered = iState.iFiltered;
-    settings.iShuffle = iShuffle;
+    settings.iShuffle = (iShuffle ? 1 : 0) | (iAlwaysOnTop ? 2 : 0);
     const TFileName& path = iTrack.Length() ? iTrack : iLastFolder;
     settings.iLength = path.Length();
     Mem::Copy(settings.iPath, path.Ptr(), path.Size());
@@ -1683,6 +1846,7 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
             pane->SetItemDimmed(EPlayerStop, !Active());
             break;
         case R_MUSIC_SETTINGS:
+            pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerShuffle, Shuffle() ? EEikMenuItemSymbolOn : 0);
             pane->SetItemDimmed(EPlayerQuality, Active());
@@ -1704,6 +1868,7 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerRemoveEntry:
             PlaylistL(ETrue);
             break;
+        case EPlayerAlwaysOnTop: iAlwaysOnTop = !iAlwaysOnTop; break;
         case EPlayerShuffle: iShuffle = !iShuffle; iShuffleQueue.Reset(); break;
         case EPlayerPrevious: Navigate(-1); break;
         case EPlayerNext: Navigate(1); break;
@@ -1718,7 +1883,7 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.7 | Omega / Patisoners 2026"),
+            iEikonEnv->AlertWin(_L("PatiSonic 0.4.8 | Omega / Patisoners 2026"),
                 _L("Eikon, RDevSound and QL32 music engines | MIT license"));
             break;
         case EEikCmdExit:
