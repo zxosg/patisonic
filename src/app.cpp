@@ -145,7 +145,8 @@ private:
 class CMusicUi : public CEikAppUi
     {
 public:
-    CMusicUi() : iView(0), iOverlay(0), iAlwaysOnTop(EFalse), iPoll(0), iQueue(0), iQueueIndex(0),
+    CMusicUi() : iView(0), iOverlay(0), iAlwaysOnTop(EFalse), iMuted(EFalse), iPreMuteVolume(0),
+                 iPoll(0), iQueue(0), iQueueIndex(0),
                  iStacked(EFalse), iClosing(EFalse), iWorkerActive(EFalse),
                  iNavigateOnStop(EFalse), iShuffle(EFalse), iClosePolls(0),
                  iPlaylistRow(-1), iPlaylistTop(-1) {}
@@ -179,8 +180,8 @@ private:
     void RestorePlaylistL(RFile& aFile);
     TInt SavePlaylist(RFile& aFile) const;
     void ResetPlaylistPosition();
-    void PlaylistL(TBool aRemove = EFalse);
-    void EditPlaylistL(TBool aRemove);
+    void PlaylistL();
+    void EditPlaylistL();
     void SearchPlaylistL();
     void DynInitMenuPaneL(TInt aResourceId, CEikMenuPane* aPane);
     void RemovePlaylistEntry(TInt aIndex);
@@ -192,12 +193,16 @@ private:
     void StartTrack();
     void Navigate(TInt aDirection);
     void Stop();
+    void SetVolume(TInt aDirection);
+    void ToggleMute();
     void Refresh();
     void HandleForegroundEventL(TBool aForeground);
     void UpdateOverlayL();
     CMusicView* iView;
     CPlayerOverlay* iOverlay;
     TBool iAlwaysOnTop;
+    TBool iMuted;
+    TInt iPreMuteVolume;
     CPeriodic* iPoll;
     CArrayFixFlat<TFileName>* iQueue;
     TInt iQueueIndex;
@@ -816,12 +821,20 @@ TKeyResponse CMusicView::OfferKeyEventL(const TKeyEvent& key, TEventCode type)
         return EKeyWasNotConsumed;
     if (key.iModifiers & EModifierCtrl)
         {
+        if (key.iModifiers & EModifierShift)
+            {
+            if (key.iCode != 20 && key.iCode != 't' && key.iCode != 'T')
+                return EKeyWasNotConsumed;
+            iUi.HandleCommandL(EPlayerAlwaysOnTop);
+            return EKeyWasConsumed;
+            }
         switch (key.iCode)
             {
             case 5: case 'e': case 'E': iUi.HandleCommandL(EEikCmdExit); break;
             case 15: case 'o': case 'O': iUi.HandleCommandL(EPlayerOpen); break;
             case 12: case 'l': case 'L': iUi.HandleCommandL(EPlayerPlaylist); break;
-            case 6: case 'f': case 'F': iUi.HandleCommandL(EPlayerQuality); break;
+            case 6: case 'f': case 'F': iUi.HandleCommandL(EPlayerSearchPlaylist); break;
+            case 21: case 'u': case 'U': iUi.HandleCommandL(EPlayerMute); break;
             default: return EKeyWasNotConsumed;
             }
         return EKeyWasConsumed;
@@ -835,6 +848,10 @@ TKeyResponse CMusicView::OfferKeyEventL(const TKeyEvent& key, TEventCode type)
         case EKeyEnter: case ' ': iUi.HandleCommandL(EPlayerPlay); break;
         case EKeyEscape: iUi.HandleCommandL(EPlayerStop); break;
         case 'o': case 'O': iUi.HandleCommandL(EPlayerOpen); break;
+        case 'l': case 'L': iUi.HandleCommandL(EPlayerPlaylist); break;
+        case 'n': case 'N': iUi.HandleCommandL(EPlayerNext); break;
+        case 'p': case 'P': iUi.HandleCommandL(EPlayerPrevious); break;
+        case 'm': case 'M': iUi.HandleCommandL(EPlayerMute); break;
         default: return EKeyWasNotConsumed;
         }
     return EKeyWasConsumed;
@@ -1181,7 +1198,7 @@ void CMusicUi::SaveSettings()
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
     settings.iVersion = 6;
-    settings.iVolume = iState.iVolume;
+    settings.iVolume = iMuted ? iPreMuteVolume : iState.iVolume;
     settings.iFiltered = iState.iFiltered;
     settings.iShuffle = (iShuffle ? 1 : 0) | (iAlwaysOnTop ? 2 : 0);
     const TFileName& path = iTrack.Length() ? iTrack : iLastFolder;
@@ -1355,9 +1372,9 @@ class CPlaylistDialog : public CEikDialog, public MEikListBoxObserver,
 public:
     CPlaylistDialog(const CArrayFixFlat<TFileName>& queue,
                     const CArrayFixFlat<TInt>& rows, TInt& selection, TInt& action,
-                    TInt& visibleRow, TInt& topRow, TInt playing, const TDesC& search, TBool remove)
+                    TInt& visibleRow, TInt& topRow, TInt playing, const TDesC& search)
         : iQueue(queue), iRows(rows), iSelection(selection), iAction(action),
-          iVisibleRow(visibleRow), iTopRow(topRow), iPlaying(playing), iSearch(search), iRemove(remove) {}
+          iVisibleRow(visibleRow), iTopRow(topRow), iPlaying(playing), iSearch(search) {}
 private:
     TInt MdcaCount() const { return iRows.Count(); }
     TPtrC MdcaPoint(TInt index) const
@@ -1374,15 +1391,16 @@ private:
     void PreLayoutDynInitL()
         {
         CEikButtonPanel& panel = *ButtonPanel();
+        SetPlaylistKeyHintL(panel, KPlaylistAddFolder, _L("Ctrl+Shift+I"));
+        SetPlaylistKeyHintL(panel, KPlaylistAddFile, _L("Ctrl+I"));
+        SetPlaylistKeyHintL(panel, KPlaylistSearch, _L("Ctrl+F"));
         SetPlaylistKeyHintL(panel, KPlaylistDelete, _L("Delete"));
         SetPlaylistKeyHintL(panel, EEikBidOk, _L("Enter"));
         SetPlaylistKeyHintL(panel, EEikBidCancel, _L("Esc"));
         panel.ResetMinimumSize();
         CEikLabel* summary = static_cast<CEikLabel*>(Control(KPlaylistSummary));
         TBuf<64> caption;
-        if (iRemove)
-            caption.Copy(_L("Select an entry. Enter removes it."));
-        else if (iSearch.Length())
+        if (iSearch.Length())
             {
             const TPtrC query = iSearch.Left(Min(iSearch.Length(), 20));
             const TPtrC suffix(iSearch.Length() > query.Length() ? _L("...") : _L(""));
@@ -1432,21 +1450,40 @@ private:
                     case EKeyDelete: TryExitL(KPlaylistDelete); return EKeyWasConsumed;
                     }
                 }
-            TInt button = 0;
-            switch (PlaylistControlLetter(key))
+            const TInt letter = PlaylistControlLetter(key);
+            const TBool shifted = (key.iModifiers & EModifierShift) != 0;
+            if (letter == 'I' || (letter == 'F' && !shifted))
                 {
-                case 'A': button = KPlaylistAddFolder; break;
-                case 'I': button = KPlaylistAddFile; break;
-                case 'S': button = KPlaylistSearch; break;
-                case 'F': button = KPlaylistFile; break;
+                TryExitL(letter == 'F' ? KPlaylistSearch : shifted ? KPlaylistAddFolder : KPlaylistAddFile);
+                return EKeyWasConsumed;
                 }
-            if (button)
+            if (!(key.iModifiers & (EModifierCtrl | EModifierAlt)) && TChar(key.iCode).IsAlpha())
                 {
-                TryExitL(button);
+                JumpToLetter(key.iCode);
                 return EKeyWasConsumed;
                 }
             }
         return CEikDialog::OfferKeyEventL(key, type);
+        }
+    void JumpToLetter(TInt code)
+        {
+        const TInt count = MdcaCount();
+        if (!count) return;
+        TBuf<1> letter;
+        letter.Append(TChar(code));
+        CEikTextListBox* list = List();
+        TInt row = list->CurrentItemIndex();
+        for (TInt visited = 0; visited < count; ++visited)
+            {
+            if (++row == count) row = 0;
+            TFileName label;
+            TrackLabel(iQueue.At(iRows.At(row)), label);
+            if (!label.Length() || label.Left(1).CompareF(letter) != 0) continue;
+            list->SetCurrentItemIndex(row);
+            list->ScrollToMakeItemVisible(row);
+            list->DrawNow();
+            return;
+            }
         }
     TBool OkToExitL(TInt button)
         {
@@ -1474,7 +1511,6 @@ private:
     TInt& iTopRow;
     TInt iPlaying;
     const TDesC& iSearch;
-    TBool iRemove;
     mutable TFileName iRowText;
     };
 
@@ -1516,54 +1552,17 @@ private:
     TDes& iText;
     };
 
-class CPlaylistFileDialog : public CEikDialog
-    {
-public:
-    explicit CPlaylistFileDialog(TInt& action) : iAction(action) {}
-private:
-    void PreLayoutDynInitL()
-        {
-        CEikButtonPanel& panel = *ButtonPanel();
-        SetPlaylistKeyHintL(panel, EEikBidCancel, _L("Esc"));
-        panel.ResetMinimumSize();
-        }
-    TKeyResponse OfferKeyEventL(const TKeyEvent& key, TEventCode type)
-        {
-        if (type == EEventKey)
-            {
-            if (key.iCode == EKeyEscape)
-                {
-                TryExitL(EEikBidCancel);
-                return EKeyWasConsumed;
-                }
-            const TInt letter = PlaylistControlLetter(key);
-            if (letter == 'S' || letter == 'L')
-                {
-                TryExitL(letter == 'S' ? KPlaylistSave : KPlaylistLoad);
-                return EKeyWasConsumed;
-                }
-            }
-        return CEikDialog::OfferKeyEventL(key, type);
-        }
-    TBool OkToExitL(TInt button)
-        {
-        iAction = button;
-        return ETrue;
-        }
-    TInt& iAction;
-    };
-
-void CMusicUi::PlaylistL(TBool remove)
+void CMusicUi::PlaylistL()
     {
     if (!iQueue) iQueue = new(ELeave) CArrayFixFlat<TFileName>(16);
     const TBool wasPolling = iPoll->IsActive();
     if (wasPolling) iPoll->Cancel();
-    TRAPD(error, EditPlaylistL(remove));
+    TRAPD(error, EditPlaylistL());
     if (wasPolling) iPoll->Start(100000, 100000, TCallBack(PollThread, this));
     User::LeaveIfError(error);
     }
 
-void CMusicUi::EditPlaylistL(TBool remove)
+void CMusicUi::EditPlaylistL()
     {
     TInt& visibleRow = iPlaylistRow;
     TInt& topRow = iPlaylistTop;
@@ -1585,33 +1584,18 @@ void CMusicUi::EditPlaylistL(TBool remove)
             !WantsPause() && iQueueIndex < iQueue->Count() &&
             iQueue->At(iQueueIndex).CompareF(iState.iPath) == 0 ? iQueueIndex : -1;
         CPlaylistDialog* dialog = new(ELeave) CPlaylistDialog(*iQueue, *rows, selection, action,
-            visibleRow, topRow, playing, iPlaylistSearch, remove);
+            visibleRow, topRow, playing, iPlaylistSearch);
         dialog->ExecuteLD(R_PLAYER_PLAYLIST);
         CleanupStack::PopAndDestroy();
         switch (action)
             {
             case EEikBidOk:
-                if (!remove)
-                    {
-                    if (iShuffle) iShuffleQueue.Select(iQueue->Count(), iQueueIndex, selection);
-                    SelectTrack(selection);
-                    return;
-                    }
-                RemovePlaylistEntry(selection);
-                break;
+                if (iShuffle) iShuffleQueue.Select(iQueue->Count(), iQueueIndex, selection);
+                SelectTrack(selection);
+                return;
             case KPlaylistDelete: RemovePlaylistEntry(selection); break;
             case KPlaylistAddFolder: AppendPlaylistL(ETrue); break;
             case KPlaylistAddFile: AppendPlaylistL(EFalse); break;
-            case KPlaylistFile:
-                {
-                TInt fileAction = EEikBidCancel;
-                CPlaylistFileDialog* chooser = new(ELeave) CPlaylistFileDialog(fileAction);
-                chooser->ExecuteLD(R_PLAYLIST_FILE);
-                if (fileAction == KPlaylistSave || fileAction == KPlaylistLoad)
-                    PlaylistFileL(fileAction == KPlaylistSave);
-                if (fileAction == KPlaylistLoad) visibleRow = topRow = -1;
-                break;
-                }
             case KPlaylistSearch:
                 {
                 visibleRow = topRow = -1;
@@ -1687,13 +1671,12 @@ void CMusicUi::AppendPlaylistL(TBool folder)
     if (!iQueue) iQueue = new(ELeave) CArrayFixFlat<TFileName>(16);
     TFileName path(iLastFolder);
     if (!path.Length()) path.Copy(_L("C:\\"));
-    if (folder) iEikonEnv->InfoMsg(_L("Choose any file in the folder to add."));
-    CEikFileOpenDialog* picker = new(ELeave) CEikFileOpenDialog(&path);
-    if (!picker->ExecuteLD(R_EIK_DIALOG_FILE_OPEN)) return;
-    TParsePtrC parsed(path);
-    iLastFolder.Copy(parsed.DriveAndPath());
     if (!folder)
         {
+        CEikFileOpenDialog* picker = new(ELeave) CEikFileOpenDialog(&path);
+        if (!picker->ExecuteLD(R_EIK_DIALOG_FILE_OPEN)) return;
+        const TParsePtrC parsed(path);
+        iLastFolder.Copy(parsed.DriveAndPath());
         if (TrackFormat(path) == EUnsupported)
             {
             iEikonEnv->InfoMsg(_L("Unsupported music file"));
@@ -1703,11 +1686,30 @@ void CMusicUi::AppendPlaylistL(TBool folder)
         }
     else
         {
-        TFileName pattern(iLastFolder);
-        if (pattern.Length() == pattern.MaxLength()) return;
+        CPlaylistTextDialog* editor = new(ELeave) CPlaylistTextDialog(path);
+        if (!editor->ExecuteLD(R_PLAYLIST_FOLDER)) return;
+        path.Trim();
+        for (TInt i = 0; i < path.Length(); ++i)
+            if (path[i] == '/') path[i] = '\\';
+        if (path.Length() < 3 || !TChar(path[0]).IsAlpha() || path[1] != ':' || path[2] != '\\' ||
+            path.Locate('*') != KErrNotFound || path.Locate('?') != KErrNotFound ||
+            path.Length() > path.MaxLength() - 2)
+            {
+            iEikonEnv->InfoMsg(_L("Enter a full folder path."));
+            return;
+            }
+        if (path[path.Length() - 1] != '\\') path.Append('\\');
+        TFileName pattern(path);
         pattern.Append('*');
         CDir* files = 0;
-        User::LeaveIfError(iEikonEnv->FsSession().GetDir(pattern, KEntryAttNormal, ESortByName, files));
+        const TInt error = iEikonEnv->FsSession().GetDir(pattern, KEntryAttNormal, ESortByName, files);
+        if (error != KErrNone)
+            {
+            delete files;
+            iEikonEnv->InfoMsg(_L("Could not read the music folder."));
+            return;
+            }
+        iLastFolder.Copy(path);
         CleanupStack::PushL(files);
         for (TInt i = 0; i < files->Count() && iQueue->Count() < KPlaylistLimit; ++i)
             {
@@ -1980,20 +1982,22 @@ void CMusicUi::ShowPsgProperties()
 
 void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
     {
-    const TBool hasTracks = iQueue && iQueue->Count() > 0;
     switch (resource)
         {
         case R_MUSIC_FILE:
             pane->SetItemDimmed(EPlayerPsgInfo, !Active() || !iState.iActivePsg);
             pane->SetItemDimmed(EPlayerLoadPlaylist, Active());
-            pane->SetItemDimmed(EPlayerSavePlaylist, !hasTracks);
+            pane->SetItemDimmed(EPlayerSavePlaylist, !iQueue || !iQueue->Count());
             break;
-        case R_MUSIC_NAVIGATION:
-            pane->SetItemDimmed(EPlayerRemoveEntry, !hasTracks);
-            pane->SetItemDimmed(EPlayerPrevious, !hasTracks);
-            pane->SetItemDimmed(EPlayerNext, !hasTracks);
-            pane->SetItemDimmed(EPlayerPlay, !hasTracks);
+        case R_MUSIC_PLAYBACK:
+            pane->SetItemDimmed(EPlayerPlay, !iQueue || !iQueue->Count());
             pane->SetItemDimmed(EPlayerStop, !Active());
+            pane->SetItemButtonState(EPlayerMute, iMuted ? EEikMenuItemSymbolOn : 0);
+            break;
+        case R_MUSIC_PLAYLIST:
+            pane->SetItemDimmed(EPlayerPrevious, !iQueue || !iQueue->Count());
+            pane->SetItemDimmed(EPlayerNext, !iQueue || !iQueue->Count());
+            pane->SetItemButtonState(EPlayerShuffle, Shuffle() ? EEikMenuItemSymbolOn : 0);
             break;
         case R_MIXER_PROFILES:
             {
@@ -2017,9 +2021,33 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
         case R_MUSIC_SETTINGS:
             pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
-            pane->SetItemButtonState(EPlayerShuffle, Shuffle() ? EEikMenuItemSymbolOn : 0);
             pane->SetItemDimmed(EPlayerQuality, Active());
             break;
+        }
+    }
+
+void CMusicUi::SetVolume(TInt direction)
+    {
+    if (iMuted)
+        {
+        iState.iVolume = iPreMuteVolume;
+        iMuted = EFalse;
+        }
+    iState.ChangeVolume(direction);
+    }
+
+void CMusicUi::ToggleMute()
+    {
+    if (iMuted)
+        {
+        iState.iVolume = iPreMuteVolume;
+        iMuted = EFalse;
+        }
+    else if (iState.iVolume > 0)
+        {
+        iPreMuteVolume = iState.iVolume;
+        iState.iVolume = 0;
+        iMuted = ETrue;
         }
     }
 
@@ -2046,20 +2074,16 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerPlaylist: PlaylistL(); break;
         case EPlayerLoadPlaylist: PlaylistFileL(EFalse); break;
         case EPlayerSavePlaylist: PlaylistFileL(ETrue); break;
-        case EPlayerAddFolder: AppendPlaylistL(ETrue); break;
-        case EPlayerAddFile: AppendPlaylistL(EFalse); break;
         case EPlayerSearchPlaylist: SearchPlaylistL(); PlaylistL(); break;
-        case EPlayerRemoveEntry:
-            PlaylistL(ETrue);
-            break;
         case EPlayerAlwaysOnTop: iAlwaysOnTop = !iAlwaysOnTop; break;
         case EPlayerShuffle: iShuffle = !iShuffle; iShuffleQueue.Reset(); break;
         case EPlayerPrevious: Navigate(-1); break;
         case EPlayerNext: Navigate(1); break;
         case EPlayerPlay: PlayPause(); break;
         case EPlayerStop: Stop(); break;
-        case EPlayerVolumeDown: iState.ChangeVolume(-1); break;
-        case EPlayerVolumeUp: iState.ChangeVolume(1); break;
+        case EPlayerVolumeDown: SetVolume(-1); break;
+        case EPlayerVolumeUp: SetVolume(1); break;
+        case EPlayerMute: ToggleMute(); break;
         case EPlayerMixerBalanced:
         case EPlayerMixerSpectrum:
         case EPlayerMixerFuse:
@@ -2080,11 +2104,13 @@ void CMusicUi::HandleCommandL(TInt command)
                 iState.iFiltered = !iState.iFiltered;
             break;
         case EPlayerAbout:
-            iEikonEnv->AlertWin(_L("PatiSonic 0.4.8 | Omega / Patisoners 2026"),
-                _L("GPLv3 binary, no warranty. Source: github.com/zxosg/patisonic | Eikon, RDevSound and QL32 music engines"));
-            iEikonEnv->AlertWin(_L("Licences"),
-                _L("This product includes software licensed from Symbian Ltd (c) Symbian Ltd 1998-9"));
+            {
+            CEikDialog* about = new(ELeave) CEikDialog;
+            about->ExecuteLD(R_PATISONIC_ABOUT);
+            CEikDialog* licences = new(ELeave) CEikDialog;
+            licences->ExecuteLD(R_PATISONIC_LICENCES);
             break;
+            }
         case EEikCmdExit:
             if (!iClosing) SaveSettings();
             if (Active())

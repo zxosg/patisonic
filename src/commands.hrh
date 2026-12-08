@@ -13,10 +13,7 @@ enum TPlayerCommand
     EPlayerShuffle,
     EPlayerLoadPlaylist,
     EPlayerSavePlaylist,
-    EPlayerAddFolder,
-    EPlayerAddFile,
     EPlayerSearchPlaylist,
-    EPlayerRemoveEntry,
     EPlayerAlwaysOnTop,
     EPlayerMixerProfiles,
     EPlayerMixerBalanced,
@@ -39,17 +36,15 @@ enum TPlayerCommand
     EPlayerClockSpectrum,
     EPlayerClockMsx,
     EPlayerClockAtari,
-    EPlayerPsgInfo
+    EPlayerPsgInfo,
+    EPlayerMute
     };
 
 #define KPlaylistList 1
 
 #define KPlaylistAddFolder 101
 #define KPlaylistAddFile 102
-#define KPlaylistFile 103
 #define KPlaylistSearch 104
-#define KPlaylistLoad 105
-#define KPlaylistSave 106
 #define KPlaylistText 107
 
 #define KPlaylistDelete 108

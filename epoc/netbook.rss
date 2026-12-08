@@ -19,7 +19,8 @@ RESOURCE MENU_BAR r_music_bar
     titles =
         {
         MENU_TITLE { menu_pane=r_music_file; txt="File"; },
-        MENU_TITLE { menu_pane=r_music_navigation; txt="Navigation"; },
+        MENU_TITLE { menu_pane=r_music_playback; txt="Playback"; },
+        MENU_TITLE { menu_pane=r_music_playlist; txt="Playlist"; },
         MENU_TITLE { menu_pane=r_music_settings; txt="Settings"; },
         MENU_TITLE { menu_pane=r_music_about; txt="About"; }
         };
@@ -28,7 +29,7 @@ RESOURCE MENU_PANE r_music_file
     {
     items =
         {
-        MENU_ITEM { command=EPlayerOpen; txt="Open track..."; extratxt="Ctrl+O"; },
+        MENU_ITEM { command=EPlayerOpen; txt="Open track..."; extratxt="O"; },
         MENU_ITEM { command=EPlayerLoadPlaylist; txt="Load playlist..."; },
         MENU_ITEM { command=EPlayerSavePlaylist; txt="Save playlist..."; },
         MENU_ITEM { command=EPlayerPsgInfo; txt="PSG properties..."; },
@@ -36,19 +37,25 @@ RESOURCE MENU_PANE r_music_file
         };
     }
 
-RESOURCE MENU_PANE r_music_navigation
+RESOURCE MENU_PANE r_music_playback
     {
     items =
         {
-        MENU_ITEM { command=EPlayerPlaylist; txt="Show playlist..."; extratxt="Ctrl+L"; },
-        MENU_ITEM { command=EPlayerAddFolder; txt="Add folder..."; },
-        MENU_ITEM { command=EPlayerAddFile; txt="Add file..."; },
-        MENU_ITEM { command=EPlayerSearchPlaylist; txt="Search playlist..."; },
-        MENU_ITEM { command=EPlayerRemoveEntry; txt="Remove entry..."; },
-        MENU_ITEM { command=EPlayerPrevious; txt="Previous track"; },
-        MENU_ITEM { command=EPlayerNext; txt="Next track"; },
-        MENU_ITEM { command=EPlayerPlay; txt="Play / Pause"; },
-        MENU_ITEM { command=EPlayerStop; txt="Stop"; }
+        MENU_ITEM { command=EPlayerPlay; txt="Play / Pause"; extratxt="Space"; },
+        MENU_ITEM { command=EPlayerStop; txt="Stop"; extratxt="Esc"; },
+        MENU_ITEM { command=EPlayerMute; txt="Mute / Unmute"; extratxt="M"; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_playlist
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerPlaylist; txt="Show playlist"; extratxt="L"; },
+        MENU_ITEM { command=EPlayerSearchPlaylist; txt="Search in playlist..."; extratxt="Ctrl+F"; },
+        MENU_ITEM { command=EPlayerNext; txt="Next track"; extratxt="N"; },
+        MENU_ITEM { command=EPlayerPrevious; txt="Previous track"; extratxt="P"; flags=EEikMenuItemSeparatorAfter; },
+        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; }
         };
     }
 
@@ -59,9 +66,8 @@ RESOURCE MENU_PANE r_music_settings
         MENU_ITEM { command=EPlayerMixerProfiles; txt="Mixer profiles"; cascade=r_mixer_profiles; },
         MENU_ITEM { command=EPlayerSoundChip; txt="Sound chip"; cascade=r_psg_chip; },
         MENU_ITEM { command=EPlayerPsgClock; txt="PSG clock"; cascade=r_psg_clock; },
-        MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
-        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
-        MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
+        MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; extratxt="Ctrl+Shift+T"; flags=EEikMenuItemCheckBox; }
         };
     }
 
@@ -146,31 +152,12 @@ RESOURCE DLG_BUTTONS r_playlist_buttons
     {
     buttons =
         {
-        DLG_BUTTON { id = KPlaylistAddFolder; button = CMBUT { txt = "Add folder"; }; hotkey = 65; },
-        DLG_BUTTON { id = KPlaylistAddFile; button = CMBUT { txt = "Add file"; }; hotkey = 73; },
+        DLG_BUTTON { id = KPlaylistAddFolder; button = CMBUT { txt = "Add folder"; }; },
+        DLG_BUTTON { id = KPlaylistAddFile; button = CMBUT { txt = "Add file"; }; },
         DLG_BUTTON { id = KPlaylistDelete; button = CMBUT { txt = "Delete"; }; hotkey = 127; flags = 3; },
-        DLG_BUTTON { id = KPlaylistSearch; button = CMBUT { txt = "Search"; }; hotkey = 83; },
-        DLG_BUTTON { id = KPlaylistFile; button = CMBUT { txt = "File..."; }; hotkey = 70; },
+        DLG_BUTTON { id = KPlaylistSearch; button = CMBUT { txt = "Search"; }; },
         DLG_BUTTON { id = EEikBidCancel; button = CMBUT { txt = "Cancel"; }; hotkey = 27; flags = 3; },
         DLG_BUTTON { id = EEikBidOk; button = CMBUT { txt = "OK"; }; hotkey = 13; flags = 3; }
-        };
-    }
-
-RESOURCE DIALOG r_playlist_file
-    {
-    flags = EEikDialogFlagWait;
-    title = "Playlist file";
-    buttons = r_playlist_file_buttons;
-    items = {};
-    }
-
-RESOURCE DLG_BUTTONS r_playlist_file_buttons
-    {
-    buttons =
-        {
-        DLG_BUTTON { id = KPlaylistSave; button = CMBUT { txt = "Save"; }; hotkey = 83; },
-        DLG_BUTTON { id = KPlaylistLoad; button = CMBUT { txt = "Load"; }; hotkey = 76; },
-        DLG_BUTTON { id = EEikBidCancel; button = CMBUT { txt = "Cancel"; }; hotkey = 27; flags = 3; }
         };
     }
 
@@ -194,5 +181,43 @@ RESOURCE DIALOG r_player_volume_mixer
             control = NUMBER_EDITOR { min = 0; max = 100; }; },
         DLG_LINE { type = EEikCtNumberEditor; id = KMixerBeeper; prompt = "Beeper (%)";
             control = NUMBER_EDITOR { min = 0; max = 100; }; }
+        };
+    }
+
+RESOURCE DIALOG r_playlist_folder
+    {
+    flags = EEikDialogFlagWait;
+    title = "Add folder";
+    buttons = R_EIK_BUTTONS_CANCEL_OK;
+    items = { DLG_LINE { type = EEikCtEdwin; id = KPlaylistText; prompt = "Folder path:";
+        control = EDWIN { width = 32; maxlength = 256; }; } };
+    }
+
+RESOURCE DIALOG r_patisonic_about
+    {
+    flags = EEikDialogFlagWait;
+    title = "About";
+    buttons = R_EIK_BUTTONS_CONTINUE;
+    items =
+        {
+        DLG_LINE { type=EEikCtLabel; id=1; control=LABEL { txt="PatiSonic 0.4.8"; }; },
+        DLG_LINE { type=EEikCtLabel; id=2; control=LABEL { txt="Omega / Patisoners 2026"; }; },
+        DLG_LINE { type=EEikCtLabel; id=3; control=LABEL { txt="github.com/zxosg/patisonic"; }; }
+        };
+    }
+
+RESOURCE DIALOG r_patisonic_licences
+    {
+    flags = EEikDialogFlagWait;
+    title = "Licences";
+    buttons = R_EIK_BUTTONS_CONTINUE;
+    items =
+        {
+        DLG_LINE { type=EEikCtLabel; id=1; control=LABEL { txt="GPLv3 binary. No warranty."; }; },
+        DLG_LINE { type=EEikCtLabel; id=2; control=LABEL { txt="Eikon, RDevSound and"; }; },
+        DLG_LINE { type=EEikCtLabel; id=3; control=LABEL { txt="QL32 music engines."; }; },
+        DLG_LINE { type=EEikCtLabel; id=4; control=LABEL { txt="This product includes software"; }; },
+        DLG_LINE { type=EEikCtLabel; id=5; control=LABEL { txt="licensed from Symbian Ltd"; }; },
+        DLG_LINE { type=EEikCtLabel; id=6; control=LABEL { txt="(c) Symbian Ltd 1998-9."; }; }
         };
     }
