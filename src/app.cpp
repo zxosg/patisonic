@@ -144,7 +144,7 @@ private:
 class CMusicUi : public CEikAppUi
     {
 public:
-    CMusicUi() : iView(0), iOverlay(0), iAlwaysOnTop(EFalse), iPoll(0), iQueue(0), iQueueIndex(0),
+    CMusicUi() : iView(0), iOverlay(0), iAlwaysOnTop(EFalse), iMuted(EFalse), iPreMuteVolume(0), iPoll(0), iQueue(0), iQueueIndex(0),
                  iStacked(EFalse), iClosing(EFalse), iWorkerActive(EFalse),
                  iNavigateOnStop(EFalse), iShuffle(EFalse), iClosePolls(0),
                  iPlaylistRow(-1), iPlaylistTop(-1) {}
@@ -196,6 +196,10 @@ private:
     CMusicView* iView;
     CPlayerOverlay* iOverlay;
     TBool iAlwaysOnTop;
+    TBool iMuted;
+    TInt iPreMuteVolume;
+    void SetVolume(TInt aDirection);
+    void ToggleMute();
     CPeriodic* iPoll;
     CArrayFixFlat<TFileName>* iQueue;
     TInt iQueueIndex;
@@ -818,7 +822,9 @@ TKeyResponse CMusicView::OfferKeyEventL(const TKeyEvent& key, TEventCode type)
             case 5: case 'e': case 'E': iUi.HandleCommandL(EEikCmdExit); break;
             case 15: case 'o': case 'O': iUi.HandleCommandL(EPlayerOpen); break;
             case 12: case 'l': case 'L': iUi.HandleCommandL(EPlayerPlaylist); break;
-            case 6: case 'f': case 'F': iUi.HandleCommandL(EPlayerQuality); break;
+            case 6: case 'f': case 'F': iUi.HandleCommandL(EPlayerSearchPlaylist); break;
+            case 9: case 'i': case 'I': iUi.HandleCommandL(EPlayerAddFile); break;
+            case 21: case 'u': case 'U': iUi.HandleCommandL(EPlayerMute); break;
             default: return EKeyWasNotConsumed;
             }
         return EKeyWasConsumed;
@@ -832,6 +838,9 @@ TKeyResponse CMusicView::OfferKeyEventL(const TKeyEvent& key, TEventCode type)
         case EKeyEnter: case ' ': iUi.HandleCommandL(EPlayerPlay); break;
         case EKeyEscape: iUi.HandleCommandL(EPlayerStop); break;
         case 'o': case 'O': iUi.HandleCommandL(EPlayerOpen); break;
+        case 'n': case 'N': iUi.HandleCommandL(EPlayerNext); break;
+        case 'p': case 'P': iUi.HandleCommandL(EPlayerPrevious); break;
+        case EKeyDelete: iUi.HandleCommandL(EPlayerRemoveEntry); break;
         default: return EKeyWasNotConsumed;
         }
     return EKeyWasConsumed;
@@ -1101,7 +1110,7 @@ void CMusicUi::SaveSettings()
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
     settings.iVersion = 4;
-    settings.iVolume = iState.iVolume;
+    settings.iVolume = iMuted ? iPreMuteVolume : iState.iVolume;
     settings.iFiltered = iState.iFiltered;
     settings.iShuffle = (iShuffle ? 1 : 0) | (iAlwaysOnTop ? 2 : 0);
     const TFileName& path = iTrack.Length() ? iTrack : iLastFolder;
@@ -1838,19 +1847,50 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
             pane->SetItemDimmed(EPlayerLoadPlaylist, Active());
             pane->SetItemDimmed(EPlayerSavePlaylist, !hasTracks);
             break;
-        case R_MUSIC_NAVIGATION:
+        case R_MUSIC_PLAYBACK:
+            pane->SetItemDimmed(EPlayerPlay, !hasTracks);
+            pane->SetItemDimmed(EPlayerStop, !Active());
+            pane->SetItemButtonState(EPlayerShuffle, Shuffle() ? EEikMenuItemSymbolOn : 0);
+            break;
+        case R_MUSIC_PLAYLIST:
             pane->SetItemDimmed(EPlayerRemoveEntry, !hasTracks);
             pane->SetItemDimmed(EPlayerPrevious, !hasTracks);
             pane->SetItemDimmed(EPlayerNext, !hasTracks);
-            pane->SetItemDimmed(EPlayerPlay, !hasTracks);
-            pane->SetItemDimmed(EPlayerStop, !Active());
+            break;
+        case R_MUSIC_AUDIO:
+            pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
+            // The filter changes the output rate, so it is greyed out while playing.
+            pane->SetItemDimmed(EPlayerQuality, Active());
             break;
         case R_MUSIC_SETTINGS:
             pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
-            pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
-            pane->SetItemButtonState(EPlayerShuffle, Shuffle() ? EEikMenuItemSymbolOn : 0);
-            pane->SetItemDimmed(EPlayerQuality, Active());
             break;
+        }
+    }
+
+void CMusicUi::SetVolume(TInt direction)
+    {
+    // Changing the volume while muted first restores the pre-mute level.
+    if (iMuted)
+        {
+        iState.iVolume = iPreMuteVolume;
+        iMuted = EFalse;
+        }
+    iState.ChangeVolume(direction);
+    }
+
+void CMusicUi::ToggleMute()
+    {
+    if (iMuted)
+        {
+        iState.iVolume = iPreMuteVolume;
+        iMuted = EFalse;
+        }
+    else if (iState.iVolume > 0)
+        {
+        iPreMuteVolume = iState.iVolume;
+        iState.iVolume = 0;
+        iMuted = ETrue;
         }
     }
 
@@ -1874,8 +1914,9 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerNext: Navigate(1); break;
         case EPlayerPlay: PlayPause(); break;
         case EPlayerStop: Stop(); break;
-        case EPlayerVolumeDown: iState.ChangeVolume(-1); break;
-        case EPlayerVolumeUp: iState.ChangeVolume(1); break;
+        case EPlayerVolumeDown: SetVolume(-1); break;
+        case EPlayerVolumeUp: SetVolume(1); break;
+        case EPlayerMute: ToggleMute(); break;
         case EPlayerQuality:
             if (Active())
                 iEikonEnv->InfoMsg(_L("Stop before changing the audio mode."));

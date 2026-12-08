@@ -17,7 +17,8 @@ enum TPlayerCommand
     EPlayerAddFile,
     EPlayerSearchPlaylist,
     EPlayerRemoveEntry,
-    EPlayerAlwaysOnTop
+    EPlayerAlwaysOnTop,
+    EPlayerMute
     };
 
 #define KPlaylistList 1

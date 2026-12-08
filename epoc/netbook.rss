@@ -18,7 +18,9 @@ RESOURCE MENU_BAR r_music_bar
     titles =
         {
         MENU_TITLE { menu_pane=r_music_file; txt="File"; },
-        MENU_TITLE { menu_pane=r_music_navigation; txt="Navigation"; },
+        MENU_TITLE { menu_pane=r_music_playback; txt="Playback"; },
+        MENU_TITLE { menu_pane=r_music_playlist; txt="Playlist"; },
+        MENU_TITLE { menu_pane=r_music_audio; txt="Audio"; },
         MENU_TITLE { menu_pane=r_music_settings; txt="Settings"; },
         MENU_TITLE { menu_pane=r_music_about; txt="About"; }
         };
@@ -34,19 +36,38 @@ RESOURCE MENU_PANE r_music_file
         };
     }
 
-RESOURCE MENU_PANE r_music_navigation
+RESOURCE MENU_PANE r_music_playback
     {
     items =
         {
-        MENU_ITEM { command=EPlayerPlaylist; txt="Show playlist..."; extratxt="Ctrl+L"; },
+        MENU_ITEM { command=EPlayerPlay; txt="Play / Pause"; extratxt="Space"; },
+        MENU_ITEM { command=EPlayerStop; txt="Stop"; extratxt="Esc"; },
+        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_playlist
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerPlaylist; txt="Show playlist"; extratxt="Ctrl+L"; },
+        MENU_ITEM { command=EPlayerAddFile; txt="Add file..."; extratxt="Ctrl+I"; },
         MENU_ITEM { command=EPlayerAddFolder; txt="Add folder..."; },
-        MENU_ITEM { command=EPlayerAddFile; txt="Add file..."; },
-        MENU_ITEM { command=EPlayerSearchPlaylist; txt="Search playlist..."; },
-        MENU_ITEM { command=EPlayerRemoveEntry; txt="Remove entry..."; },
-        MENU_ITEM { command=EPlayerPrevious; txt="Previous track"; },
-        MENU_ITEM { command=EPlayerNext; txt="Next track"; },
-        MENU_ITEM { command=EPlayerPlay; txt="Play / Pause"; },
-        MENU_ITEM { command=EPlayerStop; txt="Stop"; }
+        MENU_ITEM { command=EPlayerSearchPlaylist; txt="Search playlist..."; extratxt="Ctrl+F"; },
+        MENU_ITEM { command=EPlayerRemoveEntry; txt="Remove selected"; extratxt="Delete"; },
+        MENU_ITEM { command=EPlayerPrevious; txt="Previous track"; extratxt="P"; },
+        MENU_ITEM { command=EPlayerNext; txt="Next track"; extratxt="N"; }
+        };
+    }
+
+RESOURCE MENU_PANE r_music_audio
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerVolumeUp; txt="Volume up"; extratxt="Up"; },
+        MENU_ITEM { command=EPlayerVolumeDown; txt="Volume down"; extratxt="Down"; },
+        MENU_ITEM { command=EPlayerMute; txt="Mute / Unmute"; extratxt="Ctrl+U"; },
+        MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; flags=EEikMenuItemCheckBox; }
         };
     }
 
@@ -54,8 +75,6 @@ RESOURCE MENU_PANE r_music_settings
     {
     items =
         {
-        MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
-        MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
         };
     }
