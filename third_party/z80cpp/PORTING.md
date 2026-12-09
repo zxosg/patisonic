@@ -1,0 +1,25 @@
+# Porting z80cpp to the EPOC32 R5 (GCC 3.0) toolchain
+
+`z80.cpp`, `z80.h` and `z80operations.h` in this directory are **generated** from `upstream/` by
+`tools/port-z80cpp.py` (Python 3, host only). `z80_types.h` is hand-written. Never edit the generated files; change the
+script and regenerate. `python3 tools/port-z80cpp.py --check` fails if the committed files differ from a fresh port.
+Each transformation must match an exact number of times, so an upstream change that moves a construct fails loudly.
+No algorithmic change is made.
+
+| # | Upstream construct | GCC 3.0 result | Port |
+|---|---|---|---|
+| P1 | `#include <cstdint>` (z80.h, z80operations.h) | no such file | `#include "z80_types.h"` (typedefs with the same names; host builds use `<stdint.h>`) |
+| P2 | `#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__` register-pair union | both macros undefined, so big-endian layout is silently chosen | little-endian layout only; `z80_types.h` defines `Z80_LITTLE_ENDIAN` or stops the build; `Z80RegisterPairLayoutOk()` is a runtime check the bus owner calls once |
+| P3 | `= default` on `Z80operations()`, `~Z80operations()`, `Z80::~Z80()` | parse error | empty bodies `{}` |
+| P4 | `auto res = static_cast<int16_t>(...)` (3x), `auto offset = static_cast<int8_t>(...)` (6x) | error | explicit `int16_t` / `int8_t` |
+| P5 | `IntMode::IM0/IM1/IM2` on an unscoped enum (5x) | error | bare `IM0/IM1/IM2` |
+| P6 | non-static member initialisers (`prefixOpcode`, `ffIFF1`, `ffIFF2`, `pendingEI`, `activeNMI`, `modeINT`, `halted`, `pinReset`, four 256-byte flag tables) | error / would turn the tables into statics | initialisers removed; the same values are set at the start of the `Z80` constructor |
+
+Coding rules for new code that uses the core: C++98 subset (no `override`, `nullptr`, `enum class`, `static_assert`,
+`auto`, `= default`, in-class initialisers, `<cstdint>`, `std::`); no writable statics or global constructors; no
+floating point or division on the execution path; no allocation while rendering.
+
+Gate: `tools/z80-gate/` builds the core with the PatiSonic flags plus `-Wall -Werror` and links it into a throw-away
+DLL on the remote ER5 SDK: `psion build --config tools/z80-gate/z80-gate.psioncfg --project-dir . --out /tmp/z80gate`.
+`tools/z80-gate/check.sh` runs inside that build and fails on libgcc division/float helpers in `nm -u`, on non-empty
+`.data`, `.bss`, `.ctors` or `.dtors` in the core object, and prints the section sizes.

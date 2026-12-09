@@ -1,0 +1,27 @@
+{
+  "psioncfg_version": 1,
+  "name": "Z80Gate",
+  "description": "Phase 1 gate: compile (-Wall -Werror, PatiSonic flags) and link third_party/z80cpp alone on the remote ER5 SDK, then run tools/z80-gate/check.sh. Not shipped. Run from the repo root: psion build --config tools/z80-gate/z80-gate.psioncfg --project-dir . --out /tmp/z80gate",
+  "inputs": ["third_party/z80cpp", "tools/z80-gate"],
+  "stage": [
+    ["third_party/z80cpp/z80.cpp", "tools/z80-gate/"],
+    ["third_party/z80cpp/*.h", "tools/z80-gate/"]
+  ],
+  "workdir": "tools/z80-gate",
+  "compile": {
+    "units": ["z80", "z80_gate"],
+    "cxxflags": ["-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-Wall", "-Werror"]
+  },
+  "targets": [
+    {
+      "base": "z80gate", "output": "z80gate.dll", "def": "z80_gate.def",
+      "dllname": "z80gate[0f4e4252].dll",
+      "uids": ["0x10000079", "0x1000008d", "0x0f4e4252"],
+      "link": ["{lib}/edll.o", "z80.o", "z80_gate.o", "{lib}/euser.lib"]
+    }
+  ],
+  "steps": [
+    ["sh", "check.sh"]
+  ],
+  "artifacts": ["z80gate.dll", "z80.o", "z80_gate.o", "sections.txt", "undef.txt"]
+}

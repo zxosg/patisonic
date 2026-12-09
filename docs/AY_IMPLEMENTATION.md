@@ -832,6 +832,24 @@ install-time notice (`epoc/notice.txt`, `FT, TC` in `netbook.pkg`). Mitigation (
 is recorded as pending owner wording: GPLv3 section 7 additional terms must be added by the copyright holders of
 the covered work, and the Z80 code's holders have not granted one. Owner sign-off items remain: lh5 attestation
 confirmation and the ER5 SDK sign-off (accepted for Phase 0/1 start per user "yes").
+
+**Phase 1 implemented (2026-12-09, same branch):** pristine `third_party/z80cpp/upstream/`, generator
+`tools/port-z80cpp.py` (exact-count transformations P1-P6, `--check` mode), generated `z80.{h,cpp}`/`z80operations.h`,
+hand-written `z80_types.h`, `PORTING.md`, and the gate `tools/z80-gate/` (own `.psioncfg`, throw-away DLL stub,
+`check.sh`). Acceptance results:
+
+| Criterion | Result |
+|---|---|
+| Compile + link core on remote ER5 SDK with `-Wall -Werror` | **pass**, 0 errors, 0 warnings |
+| No libgcc division/float helpers in `nm -u z80.o` | **pass**; only `__builtin_delete` (GCC 3.0 `operator delete`, from an out-of-line destructor variant, never called by the core). Gate negative test with an added `a / b` fails as intended |
+| No writable statics / global constructors | **pass**: `.data` 0 B, `.bss` 0 B, no `.ctors`/`.dtors`; `.text` 48,040 B. Negative test (static initialised variable) fails in the gate |
+| Endian self-check | **pass** (present): `Z80_LITTLE_ENDIAN` guard plus `Z80RegisterPairLayoutOk()` called by the gate stub; not run on device |
+| Port regeneration byte-identical | **pass** (`--check`) |
+| Host `g++ -std=gnu++98 -pedantic -Wall -Wextra` | clean |
+| Existing PatiSonic app `psion build` | **pass** (`PatiSonic.app` 81,816 B, SIS 87,833 B; the core is not yet linked into the app) |
+
+Notes: GCC 3.0 codegen correctness of the large opcode switch can only be shown on device (ZEXDOC, Phase 6). Upstream's
+example bus uses 3/4 T for I/O whereas the Phase 2 contract is 4/4; to be resolved in Phase 2.
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions
