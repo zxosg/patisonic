@@ -642,6 +642,19 @@ Evidence gathered (QL32-mod checkout, `git log`, code inspection):
     reference decoder or an equivalent description.
   * Verdict: the file reads as an independent re-expression, not a copy of the common LHA decoders, with a reference
     consulted. This is circumstantial evidence only; it cannot be turned into a proof of clean-room authorship.
+* **Comparison evidence (user-supplied, consistent with the review above):**
+
+| Candidate source | Evidence | Reading |
+|---|---|---|
+| libayemu (`lh5dec.c`, GPL-2.0) | `lh5.cpp` arrived in `add03ee` together with QL32's first VTX player; `docs/plans/ay-vtx-olimex.md` names libayemu as a candidate; QL32's later notices say it was evaluated, no code copied or linked. libayemu uses fixed lookup tables and tree traversal; QL32 uses canonical-code ranges and one-bit-at-a-time decoding. Both apply the special zero run after incrementing the index | Different design; the shared zero-run rule is an LH5 format rule, not shared code. No copying shown |
+| ST-Sound (`LzhLib.cpp`, Okumura/Medina lineage) | YM support came later (`f413838`) and calls the existing `decodeLh5` for compressed YM, so YM reused the decoder rather than introducing it. `LzhLib.cpp` uses the older table-based Okumura design; no distinctive match with QL32's code in the compared sections | No match found. Commit order does not exclude that ST-Sound was consulted earlier |
+| Okumura `ar002`/LHa, lhasa, libarchive | Naming and structure comparison above | No distinctive match |
+
+  **Conclusion:** the evidence supports QL32's decoder being an independent implementation, but does not prove it.
+  Remaining uncertainty, stated plainly: the code was written with a reference decoder or equivalent description in
+  view, no pre-`add03ee` history exists, and a diff-level comparison is limited to the sections inspected. The
+  recommendation stands unchanged: **owner attestation plus differential test (option 1)**; fall back to lhasa
+  (option 2) only if authorship cannot be attested or a rights-holder concern appears.
 * (a) **Licence risk if it derived from a non-GPL-compatible source.** The classic Okumura `ar002` and the LHa-for-UNIX
   family were released under informal "freely usable/public domain-like" terms whose redistribution status is unclear
   and, depending on the variant, may carry restrictions (for example on commercial use or modification notices). If
