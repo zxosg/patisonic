@@ -1012,6 +1012,11 @@ Host baseline (synthetic tune + one corpus file) hashes match the harness; `summ
    across songs; M3U save/load; pause/stop; settings restore of `?N`; 2 s fade; then 4e: 10 min of `.ay` playback, read
    `Playback ... max render ... wait` in `C:\netbook-player.log`: no `KErrTimedOut`, flat min-free heap after minute one.
 
+**Device finding:** a console EXE with a non-zero UID3 is not launchable from the ER5 system shell ("cannot find program");
+with UID3 `0` (toolchain console-EXE convention) it launches. `aybench.psioncfg` now uses UID3 `0` (f4d6954). First device run
+(`psion device run`): self-test pass, synthetic-tune hash equals host, micro 6.5-11.3 MT/s (alu 8.05), render 18.8 %, worst tick 31 ms;
+ZEXDOC ~6.1 MT/s (full run ~2 h) was stopped early, so Q12 needs a device substitute (e.g. `zex=off` or a ZEXDOC subset).
+
 **Phase 6 remaining:** all device checks (owner). Next action: authorize device use or copy the two SIS files and corpus by hand,
 run AyBench, return `ayz80.log` and the smoke-check results. Open: Q9, Q11, Q12, Q13.
 
