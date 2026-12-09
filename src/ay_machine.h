@@ -34,6 +34,11 @@ public:
     // reached. An instruction may overshoot the target by up to 23 T (INT acknowledge adds up to 19).
     bool runUntil(Word target);
 
+    // HALT fast-forward (default on): while the CPU idles in HALT outside the INT window, the clock jumps in whole
+    // 4 T steps (R advanced to match) to the cycle before the frame boundary or the target. Output-identical to
+    // executing the HALT loop; the switch exists so tests can prove that.
+    void setFastForward(bool on) { fastForward_ = on; }
+
     Word clock() const { return clock_; }
     Word frames() const { return frames_; }
     bool cpcMode() const { return cpc_; }
@@ -64,6 +69,7 @@ private:
     virtual bool isActiveINT();
 
     void syncFrame();
+    bool skipHalt(Word target);
     void aySelect(Byte reg, bool spectrum);
     void ayWrite(Byte value);
     void enterCpc();
@@ -73,7 +79,7 @@ private:
     AyWrite ring_[kRingSize];
     Word head_, tail_;
     Word clock_, frames_, nextFrame_, frameStart_, period_;
-    bool haveFrame_, spectrum_, cpc_, beeper_;
+    bool haveFrame_, spectrum_, cpc_, beeper_, fastForward_;
     Byte ayRegister_, cpcLatch_;
     Z80 cpu_;
 };

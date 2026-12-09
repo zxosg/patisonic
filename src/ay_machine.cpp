@@ -1,7 +1,7 @@
 #include "ay_machine.h"
 
 AyMachine::AyMachine() : head_(0), tail_(0), clock_(0), frames_(0), nextFrame_(0), frameStart_(0), period_(0),
-                         haveFrame_(false), spectrum_(false), cpc_(false), beeper_(false), ayRegister_(0),
+                         haveFrame_(false), spectrum_(false), cpc_(false), beeper_(false), fastForward_(true), ayRegister_(0),
                          cpcLatch_(0), cpu_(this) {
     for (Word i = 0; i < 65536; ++i)
         ram_[i] = 0;
@@ -93,9 +93,30 @@ bool AyMachine::runUntil(Word target) {
     while (static_cast<SignedWord>(target - clock_) > 0) {
         if (ringFull())
             return false;
+        if (fastForward_ && cpu_.isHalted() && skipHalt(target))
+            continue;
         cpu_.execute();
         syncFrame();
     }
+    return true;
+}
+
+bool AyMachine::skipHalt(Word target) {
+    syncFrame();
+    if (haveFrame_ && static_cast<Word>(clock_ - frameStart_) < kIntLength)
+        return false;                                  // INT may be taken now: execute normally
+    // Stop one NOP before the boundary so the instruction that crosses it is executed (and samples INT) normally.
+    SignedWord toBoundary = static_cast<SignedWord>(nextFrame_ - clock_);
+    SignedWord toTarget = static_cast<SignedWord>(target - clock_);
+    SignedWord steps = (toBoundary - 1) >> 2;
+    SignedWord limit = (toTarget + 3) >> 2;
+    if (limit < steps)
+        steps = limit;
+    if (steps <= 0)
+        return false;
+    clock_ += static_cast<Word>(steps) << 2;
+    Byte r = cpu_.getRegR();
+    cpu_.setRegR(static_cast<uint8_t>((r & 0x80) | ((r + steps) & 0x7F)));
     return true;
 }
 

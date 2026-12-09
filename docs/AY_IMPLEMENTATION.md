@@ -954,6 +954,32 @@ set-up follow Section 5.2. The beeper is ignored except for the spectrum-mode la
 `GME_DIR` to a temp dir, patches in trace printing, builds only the AY emulator; GME is LGPL and is **not** vendored or
 linked into anything shipped), `run-corpus.sh` + `compare.py`, `make test|sanitize|oracle`.
 
+**Phase 4 implemented (2026-12-09, same branch; `src/ay_player.{h,cpp}`, HALT fast-forward in `AyMachine::runUntil`,
+`tools/patisonic.psioncfg`, `tests/ay/test_player.cpp`).**
+
+- `AyPlayer::open/next/failed`: StcPlayer-shaped. Q16.16 slicing (`step = divideWide(cpuHz << 16, rate)` at open; a
+  64-bit accumulator; target = `acc >> 16`), so the long-term rate is exact and instruction overshoot is absorbed. After
+  each slice the write ring is drained into a 14-byte register image (per-register masks; R14/R15 ignored), handed to the
+  unchanged `Ay38912::writeRegisters` once (envelope restart forced when R13 was written) and one `renderSample()` is taken.
+  A switch to CPC mode re-clocks the chip (`reset(1 MHz)`) and re-applies the image. Songs end at `length` frames, or after
+  a 20-minute cap when length is 0. No fade yet (Q3b is Phase 5). The object is ~66 KB: heap-allocate it once.
+- HALT fast-forward (`setFastForward(bool)`, default on): in HALT outside the INT window the clock jumps in 4 T steps to one
+  NOP before the frame boundary or target, with R advanced to match; the crossing instruction runs normally.
+- Host acceptance (`make -C tests/ay test CORPUS=...`): synthetic golden PCM hash `f1db89fe2f272d03` stable across runs;
+  PCM identical to an independent reference (machine alone, own 64-bit slice maths, bare `Ay38912`) on the synthetic tune and
+  on 226/226 loadable corpus files (first 1 s each); fast-forward on/off identical (writes, clock, frames, R, halt state)
+  on the same files over 500 frames; 0 allocations in `next()`; `-std=gnu++98 -Wall -Wextra -pedantic` clean; Phase 3 tests
+  still 36/0.
+- ER5: full app `psion build --config tools/patisonic.psioncfg` green, no new warnings; new units compile with
+  `-Wall -Wno-non-virtual-dtor -Werror`, link, and `nm -u` shows only cross-unit symbols (no libgcc, no `__builtin_delete`);
+  no `.data/.bss/.ctors` content. `port-z80cpp.py --check`: identical. Size delta (units linked, not yet referenced):
+  `PatiSonic.app` 81,816 -> 138,540 B (+56,724); `netbook-music.sis` 87,833 -> 144,557 B (+56,724).
+- Deviation kept explicit: GME does not increment R for `LD A,R`; we do (as hardware). One corpus file (`dd47963c.ay`)
+  differs from GME for that reason only. The five SST `OUT (n),A` WZ mismatches stay upstream-identical (Phase 7, Q14).
+- Not validated: CPC decoding on a real file (none available); no on-device speed measurement (Phase 6).
+- Build integration: `tools/build.sh`/`build-remote.sh` now ship and compile `z80`, `ay_file`, `ay_machine`, `ay_player`;
+  `tools/patisonic.psioncfg` is the project-local copy of the toolchain example (Q8) with the same additions.
+
 **Phase 4 needs:** a decision on Q3 (subsong) and Q10 (quantised writes) only if the golden-PCM comparison shows
 an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if one exists (none in the corpus).
 ---------------------------------------------------------------------------------------------------------------
@@ -970,7 +996,7 @@ an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if 
 | Q5 | Is writing to 0x0000–0x3FFF permitted (GME) or write-protected (spec's "ROM")? | Phase 3 | Writable (GME) |
 | Q6 | CPC details: clocks 2.0 MHz CPU / 1.0 MHz AY and PPI-style decode follow GME; verify against the ZXAYEMUL spec/real files. Q6b: should `IN` from the AY read port return register data? | Phase 3 | GME behaviour |
 | Q7 | Frame length 70,938 T (GME 3,546,900/50) vs 70,908 T (real 128K); AY clock 1,773,400 (existing) vs 1,773,450 | Phase 3 | GME frame; PatiSonic AY clock |
-| Q8 | Where do the `.psioncfg` edits live, given the toolchain repo must not be modified here? | Phase 4 | Project-local copy; PR to toolchain owner |
+| Q8 | Where do the `.psioncfg` edits live, given the toolchain repo must not be modified here? | Phase 4 | Project-local copy; PR to toolchain owner (done locally in Phase 4: `tools/patisonic.psioncfg`; toolchain owner to adopt) |
 | Q9 | Is the virtual bus acceptable on the SA-1100 or is a devirtualised/inline bus required? | Phase 6 | Keep virtual until measured |
 | Q10 | Are quantised-to-sample AY writes audibly sufficient for digidrum/SID-style tunes at 8/16 kHz output? If not, an additive per-register `Ay38912` entry point is needed (a touch of the synth file) | Phase 3/6 | Quantise; escalate with evidence |
 | Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | **Done**: locally-held corpus (227 distinct files) and the GME oracle, not committed; no CPC file in the corpus |

@@ -1,0 +1,149 @@
+// Phase 4: AyPlayer tests. usage: test_player [corpus_dir]
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <new>
+#include <dirent.h>
+#include "ay_player.h"
+#include "synth.h"
+
+static long g_allocs = 0;
+static bool g_armed = false;
+void* operator new(size_t n) { if (g_armed) ++g_allocs; void* p = malloc(n ? n : 1); if (!p) abort(); return p; }
+void* operator new[](size_t n) { if (g_armed) ++g_allocs; void* p = malloc(n ? n : 1); if (!p) abort(); return p; }
+void operator delete(void* p) throw() { if (g_armed && p) ++g_allocs; free(p); }
+void operator delete[](void* p) throw() { if (g_armed && p) ++g_allocs; free(p); }
+
+static int g_fail = 0;
+#define CHECK(c) do { if (!(c)) { ++g_fail; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+static unsigned long long fnv(unsigned long long h, unsigned v) { return (h ^ v) * 1099511628211ULL; }
+static const unsigned kRate = 44100;
+
+struct Capture {
+    struct Ev { Word sample; Byte regs[14]; bool restart; };
+    Ev* ev; unsigned n, cap;
+};
+static void tap(void* c, Word s, const Byte* r, bool rs) {
+    Capture* cp = static_cast<Capture*>(c);
+    if (cp->n < cp->cap) { cp->ev[cp->n].sample = s; memcpy(cp->ev[cp->n].regs, r, 14); cp->ev[cp->n].restart = rs; ++cp->n; }
+}
+
+// Plays the song through AyPlayer; returns a hash of PCM, and optionally records the register handoffs and PCM.
+static unsigned long long play(AyPlayer& p, const Byte* d, unsigned n, unsigned samples, Capture* cap, Sample* pcm) {
+    volatile int ch[3];
+    if (!p.open(d, n, kRate, ch)) return 0;
+    if (cap) p.setTap(tap, cap);
+    unsigned long long h = 1469598103934665603ULL;
+    Sample s;
+    for (unsigned i = 0; i < samples && p.next(s); ++i) {
+        h = fnv(h, (unsigned)(unsigned short)s);
+        if (pcm) pcm[i] = s;
+    }
+    return h;
+}
+
+// Independent reference of the register-write -> PCM path: machine alone, 64-bit slice maths with real division.
+static void reference(const Byte* d, unsigned n, unsigned samples, Sample* out) {
+    static AyFile f; static AyMachine m;
+    f.open(d, n); Word w = 0; m.load(f, f.firstSong(), &w);
+    Ay38912 ay; ay.reset(AyMachine::kSpectrumAyHz, kRate);
+    Byte img[14]; memset(img, 0, 14); img[7] = 0xFF; ay.writeRegisters(img, false);
+    static const Byte mask[14] = {0xFF, 0x0F, 0xFF, 0x0F, 0xFF, 0x0F, 0x1F, 0xFF, 0x1F, 0x1F, 0x1F, 0xFF, 0xFF, 0x0F};
+    for (unsigned i = 0; i < samples; ++i) {
+        unsigned long long t = (unsigned long long)(i + 1) * AyMachine::kSpectrumCpuHz * 65536ULL / kRate;
+        // the player accumulates floor(step) per sample; mirror that exactly
+        unsigned long long step = ((unsigned long long)AyMachine::kSpectrumCpuHz << 16) / kRate;
+        t = step * (i + 1);
+        while (!m.runUntil((Word)(t >> 16))) {}
+        bool any = false, r13 = false; AyWrite x;
+        while (m.popWrite(x)) { if (x.reg >= 14) continue; img[x.reg] = x.value & mask[x.reg]; any = true; if (x.reg == 13) r13 = true; }
+        if (any) ay.writeRegisters(img, r13);
+        out[i] = ay.renderSample();
+    }
+}
+
+static AyPlayer* player;
+
+static void testSynthetic() {
+    static Byte f[512];
+    Word n = buildSynthetic(f, true);
+    static Sample a[20000], b[20000];
+    unsigned long long h1 = play(*player, f, n, 20000, 0, a);
+    unsigned long long h2 = play(*player, f, n, 20000, 0, b);
+    CHECK(h1 != 0 && h1 == h2);
+    printf("synthetic golden PCM hash: %016llx\n", h1);
+    reference(f, n, 20000, b);
+    bool same = true; for (int i = 0; i < 20000; ++i) if (a[i] != b[i]) same = false;
+    CHECK(same);
+    // bad input
+    volatile int ch[3];
+    CHECK(!player->open(f, 10, kRate, ch) && player->failed());
+    CHECK(!player->open(f, n, 0, ch) && player->failed());
+    // length ends the song: song length is 100 frames
+    CHECK(player->open(f, n, kRate, ch));
+    Sample s; unsigned c = 0; while (player->next(s)) ++c;
+    printf("synthetic song samples: %u (expected ~%u)\n", c, 100 * kRate / 50);
+    CHECK(c >= 100 * kRate / 50 && c <= 100 * kRate / 50 + 2);
+    // allocation-free rendering
+    CHECK(player->open(f, n, kRate, ch));
+    g_allocs = 0; g_armed = true;
+    for (int i = 0; i < 20000; ++i) player->next(s);
+    g_armed = false;
+    CHECK(g_allocs == 0);
+    printf("allocations in next(): %ld\n", g_allocs);
+}
+
+// Fast-forward must be output-identical to executing the HALT loop.
+static bool ffEquivalent(const Byte* d, unsigned n, unsigned frames) {
+    static AyFile f; static AyMachine a, b;
+    if (f.open(d, n) != kAyOk) return true;
+    Word w = 0;
+    if (a.load(f, f.firstSong(), &w) != kAyOk) return true;
+    b.load(f, f.firstSong(), &w);
+    a.setFastForward(true); b.setFastForward(false);
+    for (unsigned s = 0; s < frames * 70938u / 5000u; ++s) {
+        Word t = (Word)(a.clock() + 5000 + (s * 37) % 900);   // irregular slices
+        bool ra, rb;
+        do { ra = a.runUntil(t); } while (!ra && a.ringFull() && false);
+        rb = b.runUntil(t);
+        (void)ra; (void)rb;
+        if (a.pendingWrites() != b.pendingWrites() || a.frames() != b.frames()) return false;
+        AyWrite x, y;
+        while (a.popWrite(x)) { if (!b.popWrite(y) || x.clock != y.clock || x.frame != y.frame || x.reg != y.reg || x.value != y.value) return false; }
+        if (b.popWrite(y)) return false;
+        if (a.cpu().getRegR() != b.cpu().getRegR() || a.cpu().isHalted() != b.cpu().isHalted()) return false;
+    }
+    return true;
+}
+
+int main(int argc, char** argv) {
+    static AyPlayer instance; player = &instance;
+    testSynthetic();
+    static Byte f[512]; Word n = buildSynthetic(f, true);
+    CHECK(ffEquivalent(f, n, 300));
+    if (argc > 1) {
+        DIR* d = opendir(argv[1]); struct dirent* e; int files = 0, bad = 0;
+        static Byte buf[70000]; static Sample pa[44100], pb[44100]; static Capture::Ev evs[2000];
+        while (d && (e = readdir(d))) {
+            char path[1024]; snprintf(path, sizeof path, "%s/%s", argv[1], e->d_name);
+            FILE* fp = fopen(path, "rb"); if (!fp) continue;
+            unsigned len = (unsigned)fread(buf, 1, sizeof buf, fp); fclose(fp);
+            AyFile af; if (af.open(buf, len) != kAyOk) continue;
+            ++files;
+            if (!ffEquivalent(buf, len, 500)) { ++bad; printf("FF MISMATCH %s\n", e->d_name); }
+            Capture c = {evs, 0, 2000};
+            AyPlayer& p = *player; volatile int ch[3];
+            if (!p.open(buf, len, kRate, ch)) continue;
+            p.setTap(tap, &c);
+            for (unsigned i = 0; i < 44100; ++i) { Sample s; if (!p.next(s)) break; pa[i] = s; }
+            reference(buf, len, 44100, pb);
+            if (memcmp(pa, pb, sizeof pa) != 0) { ++bad; printf("PCM MISMATCH %s\n", e->d_name); }
+        }
+        if (d) closedir(d);
+        printf("corpus files: %d, mismatches: %d\n", files, bad);
+        CHECK(bad == 0);
+    }
+    printf("%s\n", g_fail ? "FAILED" : "all player checks passed");
+    return g_fail != 0;
+}

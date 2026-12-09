@@ -1,0 +1,164 @@
+{
+  "psioncfg_version": 1,
+  "name": "PatiSonic",
+  "description": "PatiSonic with the shared Z80 core and AY player units (Phase 4). Project-local copy of the toolchain example. Run from the repo root: psion build --config tools/patisonic.psioncfg --project-dir . --out /tmp/patisonic",
+  "inputs": [
+    "src",
+    "epoc",
+    "assets/icons",
+    "tools/make-aif.py",
+    "third_party/z80cpp"
+  ],
+  "stage": [
+    [
+      "epoc/*",
+      "src/"
+    ],
+    [
+      "tools/make-aif.py",
+      "src/"
+    ],
+    [
+      "assets/icons/*.bmp",
+      "src/"
+    ],
+    [
+      "third_party/z80cpp/z80.cpp",
+      "src/"
+    ],
+    [
+      "third_party/z80cpp/*.h",
+      "src/"
+    ]
+  ],
+  "workdir": "src",
+  "resources": [
+    {
+      "rss": "netbook.rss",
+      "rsc": "PatiSonic.rsc",
+      "rsg": "netbook.rsg"
+    }
+  ],
+  "compile": {
+    "units": [
+      "ay38912",
+      "z80",
+      "ay_file",
+      "ay_machine",
+      "ay_player",
+      "lh5",
+      "vtx_engine",
+      "ym",
+      "pt3",
+      "pt3_tables",
+      "mod",
+      "sqt",
+      "stc",
+      "audio_output",
+      "playback",
+      "app",
+      "recognizer"
+    ],
+    "cxxflags": [
+      "-march=armv4t",
+      "-mapcs-32",
+      "-mshort-load-bytes",
+      "-msoft-float",
+      "-O2",
+      "-fno-builtin",
+      "-fcheck-new",
+      "-fvtable-thunks"
+    ]
+  },
+  "targets": [
+    {
+      "base": "netbook",
+      "output": "PatiSonic.app",
+      "def": "netbook.def",
+      "dllname": "PatiSonic[0f4e4250].app",
+      "uids": [
+        "0x10000079",
+        "0x1000006c",
+        "0x0f4e4250"
+      ],
+      "link": [
+        "{lib}/edll.o",
+        "app.o",
+        "playback.o",
+        "vtx_engine.o",
+        "ay38912.o",
+        "z80.o",
+        "ay_file.o",
+        "ay_machine.o",
+        "ay_player.o",
+        "lh5.o",
+        "ym.o",
+        "pt3.o",
+        "pt3_tables.o",
+        "mod.o",
+        "sqt.o",
+        "stc.o",
+        "audio_output.o",
+        "{lib}/eikon.lib",
+        "{lib}/apparc.lib",
+        "{lib}/cone.lib",
+        "{lib}/ws32.lib",
+        "{lib}/gdi.lib",
+        "{lib}/fbscli.lib",
+        "{lib}/efsrv.lib",
+        "{lib}/euser.lib"
+      ]
+    },
+    {
+      "base": "patisonic",
+      "output": "patisonic.rdl",
+      "def": "recognizer.def",
+      "dllname": "patisonic[0f4e4251].rdl",
+      "uids": [
+        "0x10000079",
+        "0x1000013e",
+        "0x0f4e4251"
+      ],
+      "link": [
+        "{lib}/edll.o",
+        "recognizer.o",
+        "{lib}/apparc.lib",
+        "{lib}/euser.lib"
+      ]
+    }
+  ],
+  "steps": [
+    [
+      "wine",
+      "{epocroot}/epoc32/tools/bmconv.exe",
+      "aif.mbm",
+      "/c8icon9.bmp",
+      "/1mask9.bmp",
+      "/c8icon12.bmp",
+      "/1mask12.bmp",
+      "/c8icon24.bmp",
+      "/1mask24.bmp",
+      "/c8icon32.bmp",
+      "/1mask32.bmp",
+      "/c8icon48.bmp",
+      "/1mask48.bmp"
+    ],
+    [
+      "python3",
+      "make-aif.py"
+    ],
+    [
+      "wine",
+      "{epocroot}/epoc32/tools/makesis.exe",
+      "netbook.pkg",
+      "netbook-music.sis"
+    ]
+  ],
+  "artifacts": [
+    "PatiSonic.app",
+    "PatiSonic.rsc",
+    "PatiSonic.aif",
+    "patisonic.rdl",
+    "netbook-music.sis"
+  ]
+}

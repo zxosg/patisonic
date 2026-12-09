@@ -5,20 +5,23 @@ CXXFLAGS=-std=gnu++98 -Wall -Wextra -pedantic -Wno-long-long -O2 -I$(SRC) -I$(Z8
 SRCS=$(SRC)/ay_file.cpp $(SRC)/ay_machine.cpp $(Z80)/z80.cpp
 CORPUS?=
 
-all: build/test_ay build/ay_trace
+all: build/test_ay build/ay_trace build/test_player
 
 build/test_ay: test_ay.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) test_ay.cpp $(SRCS) -o $@
 build/test_ay_san: test_ay.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined test_ay.cpp $(SRCS) -o $@
+build/test_player: test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp | build
+	g++ $(CXXFLAGS) test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp -o $@
 build/ay_trace: ay_trace.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) ay_trace.cpp $(SRCS) -o $@
 build:
 	mkdir -p build
 
 # make test [CORPUS=dir]; make sanitize [CORPUS=dir]
-test: build/test_ay
+test: build/test_ay build/test_player
 	build/test_ay $(CORPUS)
+	build/test_player $(CORPUS)
 sanitize: build/test_ay_san
 	build/test_ay_san $(CORPUS)
 # make oracle GME_DIR=... CORPUS=dir [FRAMES=500]
