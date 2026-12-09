@@ -48,6 +48,11 @@ name and logos are not used for marketing. Nothing in this repository grants rig
   planned `.ay` player. No code copied.
 - **libayemu** (GPL-2.0): evaluated by QL/32, not used; no code copied or linked.
 
+## Development-time test inputs (not shipped, not linked)
+
+- **zexdoc/zexall** (`tests/z80/data/`), Frank D. Cringle, GPL-2.0-or-later. Z80 exerciser binaries, host tests only.
+- **SingleStepTests/z80**, MIT. Fetched on demand for host tests, not vendored.
+
 ## Music files
 
 No music files are bundled. A file's format does not grant permission to redistribute the composition.

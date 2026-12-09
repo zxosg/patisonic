@@ -7,3 +7,4 @@
 *.rsg
 *.tar
 *.log
+tests/z80/build/

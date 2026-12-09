@@ -881,6 +881,30 @@ Notes: GCC 3.0 codegen correctness of the large opcode switch can only be shown 
    `~Z80() {}` inline in `z80.h`. The gate also needed `-Wno-non-virtual-dtor` (GCC 3.0 `-Wall` warns even for a
    protected destructor). Result **[measured]**: `nm -u z80.o` empty, `.text` 48,020 B, `.data`/`.bss` 0, 0 warnings
    under `-Wall -Wno-non-virtual-dtor -Werror`, port `--check` identical; `check.sh` now fails on *any* undefined symbol.
+
+**Phase 2 implemented (2026-12-09, same branch; host harness `tests/z80/`, see its README):** every tool is built
+against the ported core (`-std=gnu++98 -Wall -Wextra -pedantic`, 0 warnings) and the pristine upstream (`-std=c++14`);
+the core and app sources are untouched (`port --check` identical).
+
+| Acceptance item | Result **[measured]** |
+|---|---|
+| ZEXDOC | 67/67 `OK`, 0 `ERROR`; ported and pristine outputs byte-identical; 46,734,977,146 T-states, bus-trace hash `4234c7fcf56b6f9a` (both) |
+| ZEXALL | 67/67 `OK`; outputs identical; 46,734,977,227 T-states, hash `40e9bdeeb873ec3a` (both) |
+| SingleStepTests/z80 (1,604 files, 1,604,000 tests: every unprefixed/CB/ED/DD/FD/DDCB opcode) | registers (incl. WZ, SCF/CCF Q), RAM, total T-states, and ordered bus events with their clocks all pass, **except 5 tests**: `OUT (n),A` (`d3`, `dd d3`, `fd d3`) with n = `FF`, WZ mismatch. Ported and pristine give identical results |
+| Differential vs pristine upstream | random states/programs/ports/INT/NMI/HALT: 20,000 x 64 instructions (seed 1), 400,000 x 64 (seeds 7 and 12345): per-run cumulative bus-trace hashes identical |
+| Interrupt tests (8.3.2) `intr` | 46/46 on both cores: IM0/1/2 ack timing 13/13/19 T and bus order, NMI 11 T, EI delay, DI, RETN, `LD A,I/R` P/V and 9 T, HALT, INT window, LDIR interrupted mid-block returns to the LDIR, no INT between prefix and opcode (incl. DD DD chains) |
+| Contention-hook test (8.3.5) `contention` | 10,885 checks, 0 failures on both cores: AY bus exact contract timing at any clock; Spectrum-48K-style bus callback sequence (kind, addr, value, n) identical to the AY bus, timing differs only when a contended address/port is touched, hand-derived phase cases pass |
+| Clean `-std=gnu++98 -pedantic` build | yes |
+
+**Deviation from upstream (not fixed, upstream stays pristine):** `OUT (n),A` computes `WZ = (A<<8) | (n+1)` using
+`int` arithmetic, so for n = `0xFF` the carry leaks into WZ bit 8; hardware gives `((n+1) & 0xFF)`. Only WZ (MEMPTR)
+is affected, observable via `BIT n,(HL)` flags 3/5 afterwards; ZEXDOC/ZEXALL do not detect it. **Q14:** add port patch
+P9 (`(uint8_t)(work8 + 1)`)? Default: yes for the Spectrum emulator, irrelevant for AY playback; it would make the
+ported core differ from pristine by exactly these 5 SST cases, which the differential harness must then whitelist.
+
+Harness notes: `testbus.h` uses `#define private public` (harness only) to read `prefixOpcode` and `lastFlagQ`;
+the zex runner ends on BDOS 0 or a fetch from 0000h (zexdoc ends with `JP 0`). The `zexdoc.bin`/`zexall.bin`
+inputs (Cringle, GPL) are dev-only, listed in `THIRD_PARTY_NOTICES.md`. SST data (MIT) is fetched, not vendored.
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions
@@ -900,6 +924,7 @@ Notes: GCC 3.0 codegen correctness of the large opcode switch can only be shown 
 | Q10 | Are quantised-to-sample AY writes audibly sufficient for digidrum/SID-style tunes at 8/16 kHz output? If not, an additive per-register `Ay38912` entry point is needed (a touch of the synth file) | Phase 3/6 | Quantise; escalate with evidence |
 | Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | Locally-held corpus, not committed |
 | Q12 | On-device ZEXALL duration may be too long; accept ZEXDOC-only as the device gate? | Phase 6 | Yes, if the throughput estimate holds |
+| Q14 | Patch the `OUT (n),A` WZ carry (n=0xFF) in the port script (P9)? | Phase 7 (Spectrum) | No change now; decide before Phase 7 |
 | Q13 | The psion toolchain's SIS/`run` capabilities are documented as unverified for EXEs; who launches the bench on the device? | Phase 6 | User launches manually |
 
 ---------------------------------------------------------------------------------------------------------------
