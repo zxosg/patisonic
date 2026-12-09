@@ -980,6 +980,18 @@ linked into anything shipped), `run-corpus.sh` + `compare.py`, `make test|saniti
 - Build integration: `tools/build.sh`/`build-remote.sh` now ship and compile `z80`, `ay_file`, `ay_machine`, `ay_player`;
   `tools/patisonic.psioncfg` is the project-local copy of the toolchain example (Q8) with the same additions.
 
+**Phase 5 implemented:** `EAy` format (recognizer picks it up via `TrackFormat`), `PlayAy` (heap-allocated `AyPlayer`,
+explicit destroy, `KAyPlayerHeap` = 80 KB added to the decode limit). Q3 resolved: each song of a multi-song `.ay`
+becomes a queue entry `path.ay?N` (N 1-based; `?` cannot occur in EPOC file names). Helpers `TrackSong/TrackFile/TrackLabel`
+strip the suffix for file access, labels and M3U (`path.ay?N` lines round-trip; a plain `.ay` line expands to all songs).
+Settings restore uses the stripped path. Q3b resolved: fixed 2 s linear fade after the declared length (or the 20-minute
+cap), Q16 integer gain, no division. Results: host `make -C tests/ay test` passes (fade checked, 226 corpus files with 0
+mismatches), `port-z80cpp.py --check` identical, full ER5 build green with no warnings, `-Wall -Werror` probe on the AY
+units clean, no libgcc/`__builtin_delete` refs. Size: `.app` 138,540 -> 153,428 B, SIS 144,557 -> 159,989 B.
+Non-AY player sources untouched. Manual regression checklist (needs device/emulator, not run): browse/open `.ay`,
+multi-song expansion, add file/folder, shuffle/next/prev across songs, save/load M3U, stop/pause, settings restore of `?N`.
+Known deviations unchanged: GME `LD A,R` difference (dd47963c.ay), 5 SST WZ failures deferred to Phase 7.
+
 **Phase 4 needs:** a decision on Q3 (subsong) and Q10 (quantised writes) only if the golden-PCM comparison shows
 an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if one exists (none in the corpus).
 ---------------------------------------------------------------------------------------------------------------
@@ -991,7 +1003,7 @@ an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if 
 | Q1 | ~~Accept GPL-3.0 (A), relicence (B) or switch core (C)?~~ **RESOLVED: A** (owner: "I keep it open source forever. No issue with that. A"). B dropped | — | A |
 | Q1b | **Resolved** (all items; see 10.0 table). Previously: **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 residual owner sign-off on SDK glue (10.0.3, measured, not legal advice) | Phase 0 | lh5 option 1 then 2/3; Symbian notice + sign-off |
 | Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
-| Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
+| Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | **Resolved**: per-song playlist entries (`?N`) + fixed 2 s fade — Q3b |
 | Q4 | Model the beeper (port 0xFE bit 4) as a mixed fourth voice? Requires a beeper edge→sample path outside `Ay38912` | Phase 4 | No (silent) |
 | Q5 | Is writing to 0x0000–0x3FFF permitted (GME) or write-protected (spec's "ROM")? | Phase 3 | Writable (GME) |
 | Q6 | CPC details: clocks 2.0 MHz CPU / 1.0 MHz AY and PPI-style decode follow GME; verify against the ZXAYEMUL spec/real files. Q6b: should `IN` from the AY read port return register data? | Phase 3 | GME behaviour |

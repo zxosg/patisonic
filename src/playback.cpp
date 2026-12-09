@@ -1,4 +1,5 @@
 #include "stc.h"
+#include "ay_player.h"
 #include "sqt.h"
 #include "playback.h"
 #include <d32snd.h>
@@ -357,6 +358,28 @@ static TInt PlayStc(RFile& log, const TDesC8& input, TPlayback& state)
     return error == KErrNone && player.failed() ? KErrCorrupt : error;
     }
 
+static TInt PlayAy(RFile& log, const TDesC8& input, TPlayback& state)
+    {
+    Checkpoint(log, _L8("Parsing ZXAYEMUL\r\n"));
+    // The player owns a 64 KB Z80 image: keep it on the heap and construct it in place.
+    typedef char HeapCeilingCoversPlayer[sizeof(AyPlayer) + 4096 <= KAyPlayerHeap ? 1 : -1];
+    TAny* memory = User::Alloc(sizeof(AyPlayer));
+    if (!memory)
+        return KErrNoMemory;
+    AyPlayer* player = new(memory) AyPlayer;
+    const TInt song = TrackSong(state.iPath);
+    TInt error = KErrCorrupt;
+    if (player->open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel,
+                     song ? Word(song - 1) : kAyDefaultSong))
+        {
+        state.iTotalSeconds = player->lengthFrames() ? (player->lengthFrames() + 25) / 50 : -1;
+        error = PlayTrack(log, player, ReadSample<AyPlayer>, state);
+        }
+    player->~AyPlayer();
+    User::Free(memory);
+    return error;
+    }
+
 TInt PlaybackThread(TAny* pointer)
     {
     TPlayback& state = *static_cast<TPlayback*>(pointer);
@@ -372,12 +395,13 @@ TInt PlaybackThread(TAny* pointer)
         log.Replace(fs, _L("C:\\netbook-player.log"), EFileWrite);
         Checkpoint(log, _L8("Opening track\r\n"));
         const TTrackFormat format = TrackFormat(state.iPath);
+        const TPtrC file = TrackFile(state.iPath);
         typedef TInt (*PlayFormat)(RFile&, const TDesC8&, TPlayback&);
-        const PlayFormat players[] = {PlayVtx, PlayYm, PlayPt3, PlayMod, PlaySqt, PlayStc};
+        const PlayFormat players[] = {PlayVtx, PlayYm, PlayPt3, PlayMod, PlaySqt, PlayStc, PlayAy};
         const unsigned maximum = format == EMod ? ModPlayer::MaximumFileBytes : MaxVtxFile;
         HBufC8* input = 0;
         error = format == EUnsupported ? KErrNotSupported :
-            ReadTrack(fs, state.iPath, maximum, input);
+            ReadTrack(fs, file, maximum, input);
         if (error == KErrNone && state.iAction != EStopAudio)
             error = players[format](log, *input, state);
         TBuf8<32> result;

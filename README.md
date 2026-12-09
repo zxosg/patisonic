@@ -12,7 +12,7 @@ Before upgrading from 0.4.0 or 0.4.1, remove the old PatiSonic package through *
 
 ## Playback and playlists
 
-- Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, and four-channel `M.K.` MOD up to 512 KiB. MOD and SQT playback have a 10-minute limit.
+- Supports VTX, YM3/YM3b and basic YM5/YM6, PT3, single-chip SQT, compiled STC, ZXAYEMUL `.ay` (Z80 program playback; each song of a multi-song file is its own queue entry, shown as `file.ay?N`; playback fades out over 2 s after the declared length), and four-channel `M.K.` MOD up to 512 KiB. MOD and SQT playback have a 10-minute limit.
 - MOD supports common pitch, vibrato and volume effects, plus fine slides, pattern loops and delay, note cut and delay, and retrigger. Other extended `Exx` commands remain unsupported. YM digi-drums and timer effects are unsupported.
 - **Ctrl+O** opens a file. **Ctrl+L** opens the playlist. Add folders or files, search by filename or extension, and load or save M3U playlists. To add a folder, choose any file inside it. The queue holds up to 1,024 entries. Load an M3U while playback is stopped. **Delete** removes the selected queue entry and leaves the music file on disk.
 - **Up/Down** adjust native playback volume by two percentage points. At zero, the player outputs silence. **Ctrl+F** switches the audio filter while stopped. **Ctrl+E** exits.

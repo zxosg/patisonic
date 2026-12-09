@@ -12,10 +12,12 @@ public:
     AyPlayer();
     // data must stay valid while playing. rate is the output sample rate in Hz (non-zero).
     bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song = kAyDefaultSong);
-    // Renders one output sample; false when the song ends (length reached, or the 20-minute cap if length is 0).
+    // Renders one output sample; false when the song ends. After the declared length (or the 20-minute cap when the
+    // length is 0) the output fades linearly to silence over a fixed 2 s while the machine keeps running.
     bool next(Sample& sample);
     bool failed() const { return failed_; }
     Word frames() const { return machine_.frames(); }
+    Word lengthFrames() const { return length_; }   // declared length at 50 Hz, 0 = unknown
     const AyMachine& machine() const { return machine_; }
     // Test hook: called with every register image handed to Ay38912 (nullptr in production).
     typedef void (*Tap)(void* context, Word sampleIndex, const Byte* registers, bool restart13);
@@ -33,8 +35,9 @@ private:
     void* tapContext_;
     volatile int* channels_;
     Wide sliceQ16_, spectrumStep_, cpcStep_;   // T-states per output sample, Q16.16
-    Word rate_, sample_, endFrames_;
-    bool open_, failed_, cpcApplied_;
+    Word gain_, gainStep_;                     // fade gain, Q16.16 (65535.0 = unity)
+    Word rate_, sample_, endFrames_, length_, fadeLeft_;
+    bool open_, failed_, cpcApplied_, fading_;
 };
 
 #endif

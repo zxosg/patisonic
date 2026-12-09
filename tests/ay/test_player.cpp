@@ -65,6 +65,34 @@ static void reference(const Byte* d, unsigned n, unsigned samples, Sample* out) 
 
 static AyPlayer* player;
 
+// Fade on a real tune: the faded tail is quieter than the body, ends silent, and the body equals the unfaded reference.
+static int g_fadeFiles = 0;
+static void testFade(const Byte* d, unsigned n) {
+    AyFile af; AySong info; static Sample pcm[60 * 44100 + 2 * 44100 + 8];
+    if (af.open(d, n) != kAyOk || af.song(af.firstSong(), info) != kAyOk) return;
+    if (info.length < 100 || info.length > 3000) return;
+    volatile int ch[3];
+    if (!player->open(d, n, kRate, ch)) return;
+    const unsigned body = info.length * (kRate / 50);
+    unsigned total = 0; Sample s;
+    while (total < sizeof pcm / sizeof pcm[0] && player->next(s)) pcm[total++] = s;
+    CHECK(total >= body + 2 * kRate - 2 && total <= body + 2 * kRate + 2);
+    // Unfaded reference over the same span: the faded tail must be well below it, the body must match it.
+    static Sample ref[sizeof pcm / sizeof pcm[0]];
+    reference(d, n, total, ref);
+    bool same = true;
+    for (unsigned i = 0; i < body && same; ++i) same = pcm[i] == ref[i];
+    CHECK(same);
+    int peakRef = 0, peakTail = 0;
+    for (unsigned i = total - kRate / 4; i < total; ++i) {
+        int v = pcm[i] < 0 ? -pcm[i] : pcm[i]; if (v > peakTail) peakTail = v;
+        v = ref[i] < 0 ? -ref[i] : ref[i]; if (v > peakRef) peakRef = v;
+    }
+    if (peakRef < 64) return;                        // silent ending: nothing to measure
+    ++g_fadeFiles;
+    CHECK(peakTail < peakRef / 4);
+}
+
 static void testSynthetic() {
     static Byte f[512];
     Word n = buildSynthetic(f, true);
@@ -83,8 +111,10 @@ static void testSynthetic() {
     // length ends the song: song length is 100 frames
     CHECK(player->open(f, n, kRate, ch));
     Sample s; unsigned c = 0; while (player->next(s)) ++c;
-    printf("synthetic song samples: %u (expected ~%u)\n", c, 100 * kRate / 50);
-    CHECK(c >= 100 * kRate / 50 && c <= 100 * kRate / 50 + 2);
+    const unsigned expected = 100 * kRate / 50 + 2 * kRate;   // declared length + fixed 2 s fade
+    printf("synthetic song samples: %u (expected ~%u)\n", c, expected);
+    CHECK(c >= expected - 2 && c <= expected + 2);
+    CHECK(!player->next(s));
     // allocation-free rendering
     CHECK(player->open(f, n, kRate, ch));
     g_allocs = 0; g_armed = true;
@@ -132,6 +162,7 @@ int main(int argc, char** argv) {
             AyFile af; if (af.open(buf, len) != kAyOk) continue;
             ++files;
             if (!ffEquivalent(buf, len, 500)) { ++bad; printf("FF MISMATCH %s\n", e->d_name); }
+            testFade(buf, len);
             Capture c = {evs, 0, 2000};
             AyPlayer& p = *player; volatile int ch[3];
             if (!p.open(buf, len, kRate, ch)) continue;
@@ -141,6 +172,7 @@ int main(int argc, char** argv) {
             if (memcmp(pa, pb, sizeof pa) != 0) { ++bad; printf("PCM MISMATCH %s\n", e->d_name); }
         }
         if (d) closedir(d);
+        printf("fade-checked files: %d\n", g_fadeFiles);
         printf("corpus files: %d, mismatches: %d\n", files, bad);
         CHECK(bad == 0);
     }

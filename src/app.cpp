@@ -728,8 +728,7 @@ void CMusicView::RefreshL()
     TFileName track;
     if (iUi.Track().Length())
         {
-        TParsePtrC path(iUi.Track());
-        track.Copy(path.NameAndExt());
+        TrackLabel(iUi.Track(), track);
         }
     else
         track.Copy(_L("No track selected"));
@@ -769,6 +768,7 @@ void CMusicView::RefreshL()
         case EYm: format.Copy(_L("YM")); break;
         case EPt3: format.Copy(_L("PT3")); break;
         case EStc: format.Copy(_L("STC")); break;
+        case EAy: format.Copy(_L("AY")); break;
         case ESqt: format.Copy(_L("SQT")); break;
         case EMod: format.Copy(_L("MOD")); break;
         default: format.Copy(_L("--")); break;
@@ -960,11 +960,64 @@ void CMusicUi::OpenL()
     LoadTrackL(path);
     }
 
-TBool CMusicUi::LoadTrackL(const TDesC& path)
+// Song table of an .ay file: the header holds the song count minus one at offset 16 and the first song at 17.
+// Anything unreadable or not ZXAYEMUL counts as a single-song entry.
+static void AySongTable(RFs& fs, const TDesC& file, TInt& count, TInt& first)
     {
+    count = 1;
+    first = 0;
+    RFile f;
+    if (f.Open(fs, file, EFileRead | EFileShareReadersOnly) != KErrNone)
+        return;
+    TBuf8<20> head;
+    if (f.Read(head) == KErrNone && head.Length() == 20 && head.Left(8).Compare(_L8("ZXAYEMUL")) == 0)
+        {
+        count = head[16] + 1;
+        first = head[17] < count ? head[17] : 0;
+        }
+    f.Close();
+    }
+
+// Appends the playlist entries of one file: one per song for a multi-song .ay, else the file itself. Returns the
+// index (within the appended group) of the file's first song, and the group size in aCount.
+static TInt AppendTrackEntriesL(RFs& fs, CArrayFixFlat<TFileName>& queue, const TFileName& file,
+                                TInt aLimit, TInt& aCount, TBool aForce = EFalse)
+    {
+    TInt count = 1, first = 0;
+    if (TrackFormat(file) == EAy && file.Length() + KAySongSuffixMax <= file.MaxLength())
+        AySongTable(fs, file, count, first);
+    if (aForce)
+        while (queue.Count() && queue.Count() + count > aLimit)
+            queue.Delete(queue.Count() - 1);
+    // aCount is what was actually appended.
+    aCount = Min(count, aLimit - queue.Count());
+    if (aCount <= 0)
+        {
+        aCount = 0;
+        return 0;
+        }
+    if (count == 1)
+        {
+        queue.AppendL(file);
+        return 0;
+        }
+    for (TInt i = 0; i < count && queue.Count() < aLimit; ++i)
+        {
+        TFileName entry(file);
+        entry.Append('?');
+        entry.AppendNum(i + 1);
+        queue.AppendL(entry);
+        }
+    return first;
+    }
+
+TBool CMusicUi::LoadTrackL(const TDesC& aEntry)
+    {
+    const TPtrC path = TrackFile(aEntry);
+    const TInt wanted = TrackSong(aEntry);
     if (TrackFormat(path) == EUnsupported)
         {
-        iStatus.Copy(_L("Choose a VTX, PT3, YM, MOD, SQT or STC file."));
+        iStatus.Copy(_L("Choose a VTX, PT3, YM, MOD, SQT, STC or AY file."));
         return EFalse;
         }
     TParsePtrC parsed(path);
@@ -991,6 +1044,7 @@ TBool CMusicUi::LoadTrackL(const TDesC& path)
     CArrayFixFlat<TFileName>* queue = new(ELeave) CArrayFixFlat<TFileName>(16);
     CleanupStack::PushL(queue);
     TInt selected = KErrNotFound;
+    RFs& listFs = iEikonEnv->FsSession();
     for (TInt i = 0; i < entries->Count(); ++i)
         {
         if (TrackFormat((*entries)[i].iName) == EUnsupported)
@@ -999,14 +1053,16 @@ TBool CMusicUi::LoadTrackL(const TDesC& path)
         if ((*entries)[i].iName.Length() > item.MaxLength() - item.Length())
             continue;
         item.Append((*entries)[i].iName);
-        if (item.CompareF(path) == 0)
+        const TBool match = item.CompareF(path) == 0;
+        TInt group = 0;
+        // The requested file always gets all its songs in, evicting trailing entries if the queue is full.
+        const TInt first = AppendTrackEntriesL(listFs, *queue, item, TShuffleQueue::KTrackLimit, group, match);
+        const TInt before = queue->Count() - group;
+        if (match && group > 0)
             {
-            if (queue->Count() == TShuffleQueue::KTrackLimit)
-                queue->Delete(queue->Count() - 1);
-            selected = queue->Count();
+            const TInt pick = wanted > 0 && wanted <= group ? wanted - 1 : first;
+            selected = before + Min(pick, group - 1);
             }
-        if (queue->Count() < TShuffleQueue::KTrackLimit)
-            queue->AppendL(item);
         }
     CleanupStack::Pop();
     CleanupStack::PopAndDestroy();
@@ -1020,7 +1076,7 @@ TBool CMusicUi::LoadTrackL(const TDesC& path)
     iQueue = queue;
     ResetPlaylistPosition();
     iQueueIndex = selected;
-    iTrack = path;
+    iTrack = queue->At(selected);
     iState.iElapsedSeconds = 0;
     iState.iTotalSeconds = -1;
     iStatus.Copy(_L("Ready"));
@@ -1069,7 +1125,8 @@ void CMusicUi::LoadSettings()
     if (settings.iLength)
         {
         const TPtrC path(settings.iPath, settings.iLength);
-        TParsePtrC parsed(path);
+        const TPtrC file = TrackFile(path);
+        TParsePtrC parsed(file);
         iLastFolder = parsed.DriveAndPath();
         }
     if (settings.iVersion >= 3)
@@ -1086,7 +1143,7 @@ void CMusicUi::LoadSettings()
         {
         const TPtrC path(settings.iPath, settings.iLength);
         TEntry entry;
-        if (fs.Entry(path, entry) == KErrNone && !entry.IsDir())
+        if (fs.Entry(TrackFile(path), entry) == KErrNone && !entry.IsDir())
             {
             TRAPD(loadError, LoadTrackL(path));
             (void)loadError;
@@ -1227,7 +1284,7 @@ void CMusicUi::StartTrack()
     const TInt overhead = 64 * 1024;
     const TInt inputLimit = format == EMod ? 512 * 1024 : MaxVtxFile;
     const TInt decodeLimit = (format == EVtx || format == EYm) ?
-        MaxVtxRegisters : 0;
+        MaxVtxRegisters : (format == EAy ? KAyPlayerHeap : 0);
     const TInt error = iThread.Create(_L("PatiSonicAudio"), PlaybackThread,
                                      32768, 16384, inputLimit + decodeLimit + overhead, &iState);
     if (error != KErrNone)
@@ -1273,9 +1330,9 @@ private:
     TPtrC MdcaPoint(TInt index) const
         {
         const TInt item = iRows.At(index);
-        TParsePtrC path(iQueue.At(item));
+        TFileName name;
+        TrackLabel(iQueue.At(item), name);
         iRowText.Copy(item == iPlaying ? _L("> ") : _L("  "));
-        const TPtrC name = path.NameAndExt();
         iRowText.Append(name.Left(Min(name.Length(), iRowText.MaxLength() - iRowText.Length())));
         return iRowText;
         }
@@ -1460,8 +1517,9 @@ void CMusicUi::EditPlaylistL(TBool remove)
         CleanupStack::PushL(rows);
         for (TInt i = 0; i < iQueue->Count(); ++i)
             {
-            TParsePtrC path(iQueue->At(i));
-            if (iPlaylistSearch.Length() && path.NameAndExt().FindF(iPlaylistSearch) == KErrNotFound)
+            TFileName label;
+            TrackLabel(iQueue->At(i), label);
+            if (iPlaylistSearch.Length() && label.FindF(iPlaylistSearch) == KErrNotFound)
                 continue;
             rows->AppendL(i);
             }
@@ -1556,6 +1614,18 @@ static void AppendUniqueL(CArrayFixFlat<TFileName>& queue, const TFileName& name
     queue.AppendL(name);
     }
 
+// Adds a file to the playlist, expanding a multi-song .ay into one entry per song.
+static void AppendFileUniqueL(RFs& fs, CArrayFixFlat<TFileName>& queue, const TFileName& file)
+    {
+    CArrayFixFlat<TFileName>* group = new(ELeave) CArrayFixFlat<TFileName>(4);
+    CleanupStack::PushL(group);
+    TInt count = 0;
+    AppendTrackEntriesL(fs, *group, file, KPlaylistLimit, count);
+    for (TInt i = 0; i < group->Count(); ++i)
+        AppendUniqueL(queue, group->At(i));
+    CleanupStack::PopAndDestroy();
+    }
+
 void CMusicUi::AppendPlaylistL(TBool folder)
     {
     if (!iQueue) iQueue = new(ELeave) CArrayFixFlat<TFileName>(16);
@@ -1573,7 +1643,7 @@ void CMusicUi::AppendPlaylistL(TBool folder)
             iEikonEnv->InfoMsg(_L("Unsupported music file"));
             return;
             }
-        AppendUniqueL(*iQueue, path);
+        AppendFileUniqueL(iEikonEnv->FsSession(), *iQueue, path);
         }
     else
         {
@@ -1590,7 +1660,7 @@ void CMusicUi::AppendPlaylistL(TBool folder)
                 continue;
             path.Copy(iLastFolder);
             path.Append(name);
-            AppendUniqueL(*iQueue, path);
+            AppendFileUniqueL(iEikonEnv->FsSession(), *iQueue, path);
             }
         CleanupStack::PopAndDestroy();
         }
@@ -1681,8 +1751,13 @@ void CMusicUi::PlaylistFileL(TBool save)
             item.Insert(0, base);
             }
         TEntry entry;
-        if (TrackFormat(item) != EUnsupported && fs.Entry(item, entry) == KErrNone && !entry.IsDir())
-            loaded->AppendL(item);
+        if (TrackFormat(item) != EUnsupported && fs.Entry(TrackFile(item), entry) == KErrNone && !entry.IsDir())
+            {
+            // A plain .ay line stands for all its songs; an explicit "?N" line keeps just that song.
+            TInt count = 0;
+            if (TrackSong(item)) { if (loaded->Count() < KPlaylistLimit) loaded->AppendL(item); }
+            else AppendTrackEntriesL(fs, *loaded, item, KPlaylistLimit, count);
+            }
         }
     CleanupStack::Pop();
     CleanupStack::PopAndDestroy(2);

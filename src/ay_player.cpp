@@ -2,11 +2,13 @@
 
 namespace {
 const Word kMaxFrames = 20 * 60 * 50;                 // cap for songs of unknown length, as MOD/SQT
+const Word kFadeSeconds = 2;                          // Q3b: fixed fade after the declared length
 const Byte kRegisterMask[14] = {0xFF, 0x0F, 0xFF, 0x0F, 0xFF, 0x0F, 0x1F, 0xFF, 0x1F, 0x1F, 0x1F, 0xFF, 0xFF, 0x0F};
 }
 
 AyPlayer::AyPlayer() : tap_(0), tapContext_(0), channels_(0), sliceQ16_(0), spectrumStep_(0), cpcStep_(0),
-                       rate_(0), sample_(0), endFrames_(0), open_(false), failed_(false), cpcApplied_(false) {
+                       gain_(0), gainStep_(0), rate_(0), sample_(0), endFrames_(0), length_(0), fadeLeft_(0),
+                       open_(false), failed_(false), cpcApplied_(false), fading_(false) {
     fillArray(image_, Byte(0));
 }
 
@@ -29,7 +31,12 @@ bool AyPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int
     cpcStep_ = divideWide(Wide(AyMachine::kCpcCpuHz) << 16, rate);
     sliceQ16_ = 0;
     sample_ = 0;
+    length_ = info.length;
     endFrames_ = info.length ? info.length : kMaxFrames;
+    fading_ = false;
+    fadeLeft_ = kFadeSeconds * rate;
+    gain_ = 0xFFFF0000u;
+    gainStep_ = divideWide(gain_, fadeLeft_);
     fillArray(image_, Byte(0));
     image_[7] = 0xFF;                                  // all channels off until the song writes R7
     cpcApplied_ = false;
@@ -65,7 +72,11 @@ void AyPlayer::applyWrites() {
 }
 
 bool AyPlayer::next(Sample& sample) {
-    if (!open_ || machine_.frames() >= endFrames_)
+    if (!open_)
+        return false;
+    if (!fading_ && machine_.frames() >= endFrames_)
+        fading_ = true;
+    if (fading_ && fadeLeft_ == 0)
         return false;
     // Slice end in T-states, Q16.16 carry: the long-term rate is exact, instruction overshoot is absorbed.
     sliceQ16_ += machine_.cpcMode() ? cpcStep_ : spectrumStep_;
@@ -74,6 +85,11 @@ bool AyPlayer::next(Sample& sample) {
         applyWrites();                                 // write ring nearly full: drain and continue
     applyWrites();
     sample = ay_.renderSample();
+    if (fading_) {
+        sample = static_cast<Sample>((static_cast<int>(sample) * static_cast<int>(gain_ >> 16)) >> 16);
+        gain_ -= gainStep_;
+        --fadeLeft_;
+    }
     if (channels_)
         for (unsigned i = 0; i < 3; ++i)
             channels_[i] = ay_.channelLevel(i);
