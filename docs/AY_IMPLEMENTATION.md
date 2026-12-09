@@ -905,6 +905,57 @@ ported core differ from pristine by exactly these 5 SST cases, which the differe
 Harness notes: `testbus.h` uses `#define private public` (harness only) to read `prefixOpcode` and `lastFlagQ`;
 the zex runner ends on BDOS 0 or a fetch from 0000h (zexdoc ends with `JP 0`). The `zexdoc.bin`/`zexall.bin`
 inputs (Cringle, GPL) are dev-only, listed in `THIRD_PARTY_NOTICES.md`. SST data (MIT) is fetched, not vendored.
+
+**Phase 3 implemented (2026-12-09, same branch; `src/ay_file.{h,cpp}`, `src/ay_machine.{h,cpp}`, host tools in
+`tests/ay/`, see its README):** the new sources are MIT/GPL-3.0 as per the licence table (the machine links the GPL
+core; the parser is core-independent), C++98, not yet wired into the app build (Phase 4). The Z80 core is unchanged
+(`port --check` identical). The five SST `OUT (n),A` WZ cases stay upstream-identical and deferred (Q14, Phase 7).
+
+| Acceptance item | Result **[measured]** |
+|---|---|
+| Parser rejects malformed input, ASAN/UBSAN clean | `make sanitize`: all truncation lengths of two synthetic files, 2 x 20,000 seeded random mutations, crafted limits (bad tag, zero/out-of-range offsets, block clamp to 64 KB, block past EOF, >256 KB), plus 227 distinct real files (every header-region truncation length and a spread of longer ones) each loaded and run for 3 frames: 0 sanitizer reports, 36 checks, 0 failures |
+| Register-write sequence equals the GME oracle | Corpus = 227 distinct local `.ay` files (deduplicated by hash, not committed, Q11), first song, up to 1,500 frames (or as long as GME keeps running): **225 match** (per-frame ordered `(reg,value)` sequences identical); 1 file has a bad `ZXAY` tag and is rejected by both (`803b6cc3`); 1 differs for the reason below. **All 226 loadable files use Spectrum ports, none CPC** (CPC decode is covered by a unit test only, not by real tunes) |
+| Deviations listed and explained | see below |
+| Zero allocations after init | instrumented global `operator new/delete`: 0 allocations over `load()` + 500 frames + parsing |
+| Builds | `-std=gnu++98 -Wall -Wextra -pedantic`: 0 warnings in the new files (the only pedantic note is the pre-existing `long long` in `vtx_engine.h`); ER5 GCC 3.0 compile with PatiSonic flags and `-Wall -Werror` of `z80.cpp`, `ay_file.cpp`, `ay_machine.cpp` (project-local probe outside the repo, same checks as the Phase 1 gate): 0 warnings, `nm -u` empty for all three objects, `.data`/`.bss` empty; `.text` 0x5bc (`ay_file`) and 0x90c (`ay_machine`) bytes before inlined accessors |
+
+**Deviations from GME (all explained):**
+
+1. *Timing offsets.* Per-write offsets within a frame: 0-95 T in 123 files, exactly 224 T in 98 files, and 544, 559
+   and 1,227 T (maxima) in 4 files. Cause (measured on one 224 T file with 43+ `LDIR` iterations; GME's `ed_dd_timing`
+   table read): GME charges 26 T per repeated and 21 T for the final `LDIR/LDDR/CPIR/OTIR` iteration against 21/16 T
+   (our core is SST-verified), so INIT-phase block copies make GME late by about 5 T per iteration. The small offsets
+   (e.g. 6 T on the first play write) come from interrupt acknowledge and `HALT` handling: GME skips a `HALT` at the
+   INT, charges its own fixed 12 T (+6 for IM2) and has no 32 T INT hold window. Offsets shift whole writes inside one
+   frame and never reorder them (the order check passed). Only the 4 large cases exceed the 222 T (one 16 kHz
+   slice) tolerance; none is audible-relevant before Phase 4's PCM comparison.
+2. *`LD A,R`.* GME does not increment R (its own log: "LD A,R not supported"). `dd47963c.ay` (one `ED 5F`) derives
+   a register value from R; we give 115,120,122 and GME 115,115,115. Ours is the hardware behaviour. **Not a bug in
+   our machine; the file is excluded from the match count.** (A tune depending on R is rare; no other corpus file
+   differs.)
+3. *INT delivery.* GME takes the INT at the first instruction boundary at/after the frame boundary and **drops it if
+   IFF1 is clear**; our core keeps `INT` active for 32 T (real hardware) so a tune that runs `EI` within 32 T of the
+   boundary still takes it. On the corpus the order check showed no difference, but a differently written tune could.
+4. *Truncated block table.* GME demands 8 readable bytes before each further block; we need 2 for the address and 6
+   for a non-zero entry. Differs only for pathological truncated files (we play more of them).
+5. *AY clock.* 1,773,400 Hz (PatiSonic's existing value, Q7) instead of GME's 1,773,450; irrelevant for write traces.
+6. *GME driver quirk.* GME stops running the CPU once its silence/length detection ends the track; the oracle driver
+   therefore compares up to the frames GME actually produced (one file: 1,306 of 1,500).
+
+**Design decisions made in Phase 3 (all per the plan defaults):** writes go through a fixed 256-entry ring
+(`runUntil()` returns early, never overwrites, when it is nearly full; the caller drains); `AyMachine` inherits the
+bus privately and has a non-virtual destructor (the bus base's protected non-virtual destructor, P8) and uses
+enumerators instead of in-class `static const` members, which GCC 3.0 would have required out-of-class definitions
+for (found by the ER5 probe); the register-select OUT creates no event (only data writes do); the first INT is one
+period after start; HALT fast-forward and the Ay38912 coupling are Phase 4/6; the RAM fill, stub and register
+set-up follow Section 5.2. The beeper is ignored except for the spectrum-mode latch (Q4).
+
+**Tooling:** `tests/ay/ay_trace` (frame boundaries and writes), `build-gme-oracle.sh` (copies a GME checkout given by
+`GME_DIR` to a temp dir, patches in trace printing, builds only the AY emulator; GME is LGPL and is **not** vendored or
+linked into anything shipped), `run-corpus.sh` + `compare.py`, `make test|sanitize|oracle`.
+
+**Phase 4 needs:** a decision on Q3 (subsong) and Q10 (quantised writes) only if the golden-PCM comparison shows
+an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if one exists (none in the corpus).
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions
@@ -922,7 +973,7 @@ inputs (Cringle, GPL) are dev-only, listed in `THIRD_PARTY_NOTICES.md`. SST data
 | Q8 | Where do the `.psioncfg` edits live, given the toolchain repo must not be modified here? | Phase 4 | Project-local copy; PR to toolchain owner |
 | Q9 | Is the virtual bus acceptable on the SA-1100 or is a devirtualised/inline bus required? | Phase 6 | Keep virtual until measured |
 | Q10 | Are quantised-to-sample AY writes audibly sufficient for digidrum/SID-style tunes at 8/16 kHz output? If not, an additive per-register `Ay38912` entry point is needed (a touch of the synth file) | Phase 3/6 | Quantise; escalate with evidence |
-| Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | Locally-held corpus, not committed |
+| Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | **Done**: locally-held corpus (227 distinct files) and the GME oracle, not committed; no CPC file in the corpus |
 | Q12 | On-device ZEXALL duration may be too long; accept ZEXDOC-only as the device gate? | Phase 6 | Yes, if the throughput estimate holds |
 | Q14 | Patch the `OUT (n),A` WZ carry (n=0xFF) in the port script (P9)? | Phase 7 (Spectrum) | No change now; decide before Phase 7 |
 | Q13 | The psion toolchain's SIS/`run` capabilities are documented as unverified for EXEs; who launches the bench on the device? | Phase 6 | User launches manually |

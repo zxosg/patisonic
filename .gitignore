@@ -8,3 +8,4 @@
 *.tar
 *.log
 tests/z80/build/
+tests/ay/build/
