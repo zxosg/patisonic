@@ -1,7 +1,9 @@
 // Synthetic one-song .ay builders shared by the host tests.
 #ifndef AY_TEST_SYNTH_H
 #define AY_TEST_SYNTH_H
-#include <string.h>
+#ifndef __EPOC32__
+#include <string.h>   // the ER5 benchmark supplies its own memset/memcpy
+#endif
 #include "ay_file.h"
 
 static inline Byte* put16(Byte* p, unsigned v) { p[0] = Byte(v >> 8); p[1] = Byte(v); return p; }

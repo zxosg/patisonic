@@ -992,6 +992,29 @@ Non-AY player sources untouched. Manual regression checklist (needs device/emula
 multi-song expansion, add file/folder, shuffle/next/prev across songs, save/load M3U, stop/pause, settings restore of `?N`.
 Known deviations unchanged: GME `LD A,R` difference (dd47963c.ay), 5 SST WZ failures deferred to Phase 7.
 
+**Phase 6 prepared (device runs NOT started):** `tests/z80bench/` holds `AyBench`, one source for host (`make -C tests/z80bench`)
+and an EPOC console EXE (`psion build --config tests/z80bench/aybench.psioncfg --project-dir . --out <dir>`; EXE linked
+through `steps` because `psion build` only links DLLs). Gate `check.sh` writes `undef.txt`/`sections.txt` and fails on libgcc
+helpers, `__builtin*`, `__aeabi`, `__fp` in the core objects (aybench.o may reference only SDK `__builtin_delete` for
+CDir/console). Result: 0 warnings on host (`-Wall -Wextra -pedantic`) and ER5; no `.data`/`.bss` in any object;
+`AyBench.exe` 90,904 B, `aybench.sis` 108,497 B (dev-only: contains GPL-2.0+ ZEXDOC/ZEXALL, do not distribute).
+Host baseline (synthetic tune + one corpus file) hashes match the harness; `summarize.py` evaluates budgets (9.2 step 5).
+
+*Device procedure (owner action; needs explicit approval for any `psion device` use, else copy files manually):*
+1. Copy `aybench.sis` (installs `C:\ayz80\AyBench.exe`, `aybench.cfg`, zex bins) and `netbook-music.sis`; copy chosen `.ay`
+   files to `C:\ayz80\corpus\` (Q11: corpus not committed). AC power, screen saver off, no other apps; note free RAM.
+2. Edit `C:\ayz80\aybench.cfg` if wanted (`micro zex=off|doc|all ay window seconds filtered maxfiles corpus data`); run
+   AyBench from Files (Q13: launch unverified); `C:\ayz80.stop` aborts. Log: `C:\ayz80.log`.
+3. Fetch the log, then `python3 tests/z80bench/summarize.py ayz80.log hostref.log` (host ref: run the host bench on the same
+   corpus). Pass: alu >= 8 MT/s, ZEXDOC completes with no ERROR (Q12), ratio <= 35 %, worst chunk <= 25 ms (+1 tick; 64 Hz
+   tick assumed, cross-checked via `wall`), no heap dip, hashes equal host.
+4. Phase 5 smoke checks (never run on device): open/browse `.ay`; multi-song expansion; add file/folder; shuffle/next/prev
+   across songs; M3U save/load; pause/stop; settings restore of `?N`; 2 s fade; then 4e: 10 min of `.ay` playback, read
+   `Playback ... max render ... wait` in `C:\netbook-player.log`: no `KErrTimedOut`, flat min-free heap after minute one.
+
+**Phase 6 remaining:** all device checks (owner). Next action: authorize device use or copy the two SIS files and corpus by hand,
+run AyBench, return `ayz80.log` and the smoke-check results. Open: Q9, Q11, Q12, Q13.
+
 **Phase 4 needs:** a decision on Q3 (subsong) and Q10 (quantised writes) only if the golden-PCM comparison shows
 an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if one exists (none in the corpus).
 ---------------------------------------------------------------------------------------------------------------
