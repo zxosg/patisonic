@@ -577,7 +577,7 @@ copied-code-with-incompatible-licence in the binary). Status of Q1b items:
 | Item | Status |
 |---|---|
 | Q1b-1 QL32 licence | **Resolved for QL32-owned code** (10.0.1) |
-| Q1b-2 `lh5.cpp` provenance | **Open**: unprovable from available evidence; options in 10.0.2 |
+| Q1b-2 `lh5.cpp` provenance | **Open, recommended closure = owner attestation + differential test (10.0.2)**; QL32-authored, no libayemu code, earlier origin unconfirmed |
 | Q1b-3 `stc.cpp` | **Resolved**: reference only, keep attribution |
 | Q1b-4 icon artwork | **Resolved**: made by the owner |
 | Q1b-5 ER5 SDK objects/libs vs GPL | **Open**: needs SDK terms and an `edll.o` content check; analysis in 10.0.3 |
@@ -618,21 +618,67 @@ Evidence gathered (QL32-mod checkout, `git log`, code inspection):
   special zero run after the entry at i_special - 1. The reference decoder tests the cursor after incrementing it"
   shows it was written with a reference decoder in view (`i_special` is the LHa `read_pt_len` variable name), so
   derivation of logic cannot be excluded. The file format itself is not copyrightable; only expression is.
-* Conclusion: **no evidence of a licence problem, but provenance cannot be proven.**
+* **Owner-verified note (QL32, 2026-12-09):** "Adapted from QL32-mod's LH5 decoder, introduced for VTX playback and
+  later reused for compressed YM. QL32 documents evaluating libayemu without copying its code. Earlier
+  implementation provenance remains unconfirmed." This agrees with the history above (first appearance `add03ee`,
+  VTX plan `docs/plans/ay-vtx-olimex.md` lists libayemu as unused candidate). It establishes that the decoder is
+  QL32-authored in the repository and contains no libayemu code, but **not** where the underlying LH5 implementation
+  came from.
+* **Lineage re-examination of `lh5.cpp` (full read, 248 lines):**
+  * No copyright string, author name, URL or licence text anywhere in the file; the header `lh5.hpp` has none either.
+  * Naming does **not** follow the Okumura `ar002`/LHa family (`fillbuf`, `getbits`, `bitbuf`, `subbitbuf`,
+    `make_table`, `tbl`, `left[]/right[]`, `c_len/pt_len`, `DICSIZ`, `NC/NT/NP`, `MAXMATCH`, `THRESHOLD`): the file uses
+    `Bits`, `Huffman`, `readPtLengths`, `readCodeLengths`, `DictionarySize`, `MaxMatch`, `Threshold`, `Nc/Nt/Np`,
+    `CBits/TBits/PBits`. Only the symbols `Nc`, `Nt`, `Np`, `MaxMatch` and `Threshold` coincide, and these are the
+    format's parameter names (and `Nc = 256 + MaxMatch - Threshold + 1`, `Nt = 19` are format-mandated values).
+  * Structure differs: bit-by-bit reader, canonical-code decoding via `count/first/index` arrays (no `make_table`
+    lookup tables, no tree arrays `left/right`), C++ containers, a block-chunked 512 B dictionary (a QL32-specific
+    memory optimisation), explicit error returns. It does not resemble lhasa (`lha_lh_new_decoder`, tree/bit-stream
+    split), libarchive's LHA reader, or ST-Sound's Okumura-derived `LzhLib.cpp`.
+  * Two features track the LHA reference decoder's exact quirks: the "special zero run" after entry `i_special - 1`
+    (`i_special` is the Okumura `read_pt_len` name, quoted in a comment) and the single-symbol "constant tree" case
+    (`n == 0` then read one symbol). They are format facts required for correct output and are documented in public
+    descriptions of the format, so they do not by themselves show copying; they do show the author consulted a
+    reference decoder or an equivalent description.
+  * Verdict: the file reads as an independent re-expression, not a copy of the common LHA decoders, with a reference
+    consulted. This is circumstantial evidence only; it cannot be turned into a proof of clean-room authorship.
+* (a) **Licence risk if it derived from a non-GPL-compatible source.** The classic Okumura `ar002` and the LHa-for-UNIX
+  family were released under informal "freely usable/public domain-like" terms whose redistribution status is unclear
+  and, depending on the variant, may carry restrictions (for example on commercial use or modification notices). If
+  `lh5.cpp` were a derivative of such code, QL32's MIT statement would not cover it and an incompatible or unclear
+  upstream term could taint a GPL-3.0 binary (GPL requires all terms to be GPL-compatible, no extra restrictions).
+  Likelihood from the evidence above: low. Impact if wrong: a rights holder could object to distribution; remedy would
+  be removing or replacing the decoder. Format knowledge, algorithms and parameter values are not copyrightable; only
+  expression is. Copying from libayemu (GPL-2.0-only) is excluded by the QL32 note and by the different structure.
 
-Options (decide in Phase 0; ranked by cost):
-1. **Owner attestation + conformance evidence** (cheapest): the owner states in `THIRD_PARTY_NOTICES.md` who wrote
-   it and from which format description; add a differential test against a known-good LH5 decoder on real
-   `.vtx`/`.ym` fixtures (dev-time only, tool not shipped). Accept residual risk.
-2. **Clean-room rewrite**: a person who has not copied from any decoder implements LH5 from the written format
-   description only, documented in `PORTING.md`; keep the existing decoder as the test oracle (outputs compared,
-   not code reused).
-3. **Replace with a known-licensed decoder**: vendor a permissively licensed LH5 decoder (candidates to verify
-   before adoption: libarchive's LHA reader (BSD-2-Clause) and the LZH decoder inside ST-Sound (MIT)) behind the
-   existing `lh5.h` interface; it must still pass GCC 3.0 and the no-allocation-in-render constraint, so a port is
-   needed. Do **not** use `libayemu` (GPL-2.0-only; incompatible with GPL-3.0).
-4. **Drop LHA-wrapped input** from the GPL binary (loses packed `.ym`/`.vtx`): last resort.
-Recommendation: option 1 now (so Phase 0 can close), option 2 or 3 if the owner cannot attest authorship.
+Options (decide in Phase 0), with effort estimates:
+1. **Accept as QL32-authored (owner is sole author; MIT).** Owner attests in `THIRD_PARTY_NOTICES.md` that the decoder
+   is original QL32 code written from the LHA format description and a reference decoder used for behaviour, with
+   no code copied. Add a dev-time differential test (output equality against a known-good LH5 implementation on real
+   `.vtx` and `.ym` fixtures; the tool is not shipped). Effort: about 0.5 day (notice text plus test harness).
+   Residual risk: low, unprovable earlier provenance remains disclosed rather than eliminated.
+2. **Replace with a known-licensed decoder** behind the existing `lh5.h` interface. Verified candidates (headers read
+   via `gh`): *lhasa* (fragglet, ISC, a purpose-built LHA decompression library with a decoder API; GPL-compatible);
+   *libarchive* `archive_read_support_format_lha.c` (BSD-2-Clause, Michihiro Nakajima, independent LHA implementation;
+   heavy API/dependency surface, would need extraction of the LH5 decoder core only); *ST-Sound* `LZH/` (BSD-style
+   header, repo reported MIT, but the file itself says "Original LZH code by Haruhiko Okumura (1991) and Kerwin F.
+   Medina (1996)", which re-imports the very Okumura lineage question, so it is **not recommended**). Not usable:
+   libayemu (GPL-2.0-only), LHa-for-UNIX/ar002 (unclear terms). Effort: 2-4 days: extract and port to GCC 3.0
+   (no `<stdint.h>`, C++98 only), meet the no-allocation-in-render and small-heap constraints (the chunked 512 B
+   dictionary and error handling are replaced, so memory behaviour must be re-validated), re-verify against all
+   fixtures, update notices. Risk: new GCC 3.0 and memory-footprint regressions; a gain only in provenance clarity.
+3. **Clean-room rewrite** from the written LH5 format description only, by someone who has not copied from any
+   decoder, with the existing decoder used only as a black-box test oracle and a short design note in `PORTING.md`.
+   Effort: 2-3 days plus review. Honest limitation: the current owner has already seen `lh5.cpp` and reference
+   decoders, so a rewrite by the same person is not strictly "clean-room"; the benefit is mostly documentation.
+4. **Drop LHA-wrapped input** from the GPL binary: last resort (loses packed `.ym`/`.vtx`).
+
+**Recommendation:** option 1 now, as the owner-verified record plus the structural evidence supports it and the effort
+is small; this closes Q1b-2 for Phase 0 as "accepted with documented residual risk". Do option 2 with lhasa
+only if the owner cannot state that they (or QL32's author, who is the same person) wrote or independently
+re-expressed the code, or if a rights-holder concern surfaces. Option 3 gives little over option 1.
+Phase 0 gate: the attestation text in `THIRD_PARTY_NOTICES.md` and the differential test exist before the first
+distributed binary containing the Z80 core.
 
 #### 10.0.3 Q1b-5: ER5 SDK objects and GPL-3.0 (not legal advice)
 
