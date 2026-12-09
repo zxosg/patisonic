@@ -566,7 +566,7 @@ reports **no licence** and the checkout has **no `LICENSE`/`COPYING`**.
 | `epoc/netbook.{def,pkg,rss}`, `recognizer.def` | PatiSonic; resource syntax per SDK | MIT | OK |
 | `tools/build*.sh`, `make-aif.py`, `make-icons.py` | PatiSonic scripts (FFmpeg, psion CLI are external, not shipped) | MIT | OK |
 | `assets/icons/*.png/*.bmp` | PatiSonic artwork; git author `zxosg`; generation by FFmpeg | Made by the project owner (user statement) | **Resolved (Q1b-4)**: original artwork; covered by the PatiSonic licence |
-| Psion/Symbian ER5 SDK headers, import libs, runtime (Eikon, RDevSound, libgcc/ER5 libs linked into `.app`) | Symbian/Psion proprietary, not in repo | Proprietary SDK terms | **Open (Q1b-5)**: analysis in 10.0.3 (not legal advice) |
+| Psion/Symbian ER5 SDK headers, import libs, runtime (Eikon, RDevSound, libgcc/ER5 libs linked into `.app`) | Symbian/Psion proprietary, not in repo | Proprietary SDK terms | **Low residual risk (Q1b-5)**: measured glue only (~8 KB), SDK licence silent on distributing products; owner sign-off, see 10.0.3 (not legal advice) |
 | New: `third_party/z80cpp` | J. L. Sánchez / deesix / ZXMetalCircle | GPL-3.0-only (see 2.3) | OK, defines the combined licence |
 | GME, ZXAYEMUL spec, SingleStepTests (MIT), Fuse (GPL-2+), z80test, ZEXDOC/ZEXALL | Reference/test only, not shipped | — | Not part of the binary; keep out of `src/` and the SIS |
 | Music files | none in repo | QL32 notice: no redistributable samples | Do not bundle test `.ay` files unless licensed |
@@ -580,7 +580,7 @@ copied-code-with-incompatible-licence in the binary). Status of Q1b items:
 | Q1b-2 `lh5.cpp` provenance | **Open, recommended closure = owner attestation + differential test (10.0.2)**; QL32-authored, no libayemu code, earlier origin unconfirmed |
 | Q1b-3 `stc.cpp` | **Resolved**: reference only, keep attribution |
 | Q1b-4 icon artwork | **Resolved**: made by the owner |
-| Q1b-5 ER5 SDK objects/libs vs GPL | **Open**: needs SDK terms and an `edll.o` content check; analysis in 10.0.3 |
+| Q1b-5 ER5 SDK objects/libs vs GPL | **Reduced to low residual risk** [measured]: `edll.o` 152 B + import thunks only; Symbian licence read (10.0.3); owner sign-off and notices pending |
 
 The QL32 `THIRD_PARTY_NOTICES.md` is still only on branch `codex/mod-playback` and must be copied into this repo.
 
@@ -695,43 +695,91 @@ distributed binary containing the Z80 core.
 
 #### 10.0.3 Q1b-5: ER5 SDK objects and GPL-3.0 (not legal advice)
 
-What is linked (from `tools/build-remote.sh` lines 22–31 and the psion `.psioncfg`): `{lib}/edll.o` (explicit object
-file) plus import libraries `eikon.lib, apparc.lib, cone.lib, ws32.lib, gdi.lib, fbscli.lib, efsrv.lib, euser.lib`
-(recogniser: `edll.o`, `apparc.lib`, `euser.lib`), all from the proprietary Psion/Symbian ER5 SDK on the remote
-build host, linked with `arm-epoc-pe-ld --dll -e _E32Dll`. SDK headers are also compiled in (`-I $include`).
-The SIS (`netbook.pkg`) ships only PatiSonic's own `.app/.rsc/.aif/.rdl`; **no SDK DLLs are redistributed** (the real
-EPOC DLLs are in the device ROM). Nothing in the repo or the psion-toolchain docs states the SDK's redistribution terms
-(the toolchain README only says "do not commit proprietary SDK files").
+Method **[measured]**: read-only inspection on the remote ER5 SDK (psion toolchain helper library, no device access,
+toolchain repo untouched, no SDK file copied into any repo): `arm-epoc-pe-size/nm/objdump` on the SDK objects, and a
+rebuild of this tree in a temporary directory with the production flags plus a linker `-Map` (maps not committed). The
+rebuilt `PatiSonic.app` is 81,624 B (an earlier scratch build was 81,952 B, from a different source state), so only the
+map attribution below is relied on.
+
+What is linked (`tools/build-remote.sh` lines 22-31, the psion `.psioncfg`): `edll.o` plus import libraries `eikon, apparc,
+cone, ws32, gdi, fbscli, efsrv, euser` (`.lib`) for `PatiSonic.app`, and `edll.o`, `apparc.lib`, `euser.lib` for the
+recogniser, all from `$EPOCROOT/epoc32/release/marm/rel/` (`EPOCROOT=/psion/epoc_cpp_sdk`, files dated 2002-03-26).
+The SIS (`netbook.pkg`) ships only PatiSonic's own `.app/.rsc/.aif/.rdl`; **no SDK DLLs are redistributed**.
+
+**[measured] `edll.o`** (1,853 B file): `.text` 0x98 = **152 B**, `.idata$3` 32 B, no `.data`/`.bss`. It defines `_E32Dll`
+(a one-instruction stub) and ten `Dll::*` wrappers (`GlobalAlloc`, `GlobalAllocated`, `GlobalRead`, `GlobalWrite`,
+`SetTls`, `Tls`, `FreeTls`, `InitialiseData`, `FreeData`, `FileName`), each a 3-4 instruction thunk that loads an ordinal
+and branches to an `euser` import (`UserSvr::Dll*`). Undefined: those imports and `E32Dll(TDllReason)` (supplied by the
+application). No algorithms, tables or strings.
+
+**[measured] Import libraries contribute only import thunks.** Every archive member's `.text` is at most 12 bytes
+(`ldr r12,[pc]; ldr pc,[r12]; .word`), no `.data`/`.bss`:
+
+| Lib | Members | Total `.text` | Max per member |
+|---|---|---|---|
+| eikon | 2,363 | 28,332 B | 12 B |
+| euser | 1,877 | 22,500 B | 12 B |
+| ws32 | 317 | 3,780 B | 12 B |
+| cone | 191 | 2,268 B | 12 B |
+| efsrv | 217 | 2,580 B | 12 B |
+| gdi | 173 | 2,052 B | 12 B |
+| fbscli | 145 | 1,716 B | 12 B |
+| apparc | 105 | 1,236 B | 12 B |
+
+**[measured] What reaches `PatiSonic.app`** (link map, pulled members only): `.text` 0x12c00 (76,800 B) = PatiSonic objects
+72,336 B + **322 import-thunk members, 3,864 B** + `edll.o` 152 B; `.idata` 0x1200 = 4,260 B from lib members + 32 B
+from `edll.o`; `.edata`/`.reloc` are generated from PatiSonic's own export list. So about 4 KB of `.text` and 4.3 KB of
+import tables are SDK-derived: purely mechanical import glue, no SDK algorithmic code, data tables or strings.
+
+**[measured] SDK licence text**: `/psion/epoc_cpp_sdk/licence.txt` (8.5 KB, "Symbian EPOC Release 5 C++ Software
+Development Kit"; not reproduced in this repo). `readme.txt` is (c) Symbian 1997-1999; `epoc32/readme.txt` says the
+Gnupoc Linux patch is GPL (c) Alfred E. Heggestad (a build-host tool, not linked into binaries). Facts from the licence:
+* Grant: "right to use one copy of the SDK ... for designing, developing and testing software products" that run on
+  EPOC devices. It does not expressly grant, or forbid, distributing such products.
+* "you must not distribute copies of the SDK, or any component of the SDK", except (d) example code in `\epoc32ex\`,
+  `\boss\`, `\wpeng\`, `\word\`, `\apparc\tsrc\`, `\apparc\tdata\`, `\eikon\src\` and (e) "REDISTRIBUTABLE COMPONENTS"
+  in `\epoc32\release\winc\deb\`, `\epoc32\release\winc\rel\`, `\epoc32\tools\epocinst\`. `edll.o` and the `.lib` files
+  live in `\epoc32\release\marm\rel\`, **not a listed redistributable directory**.
+* For redistributable/modified components: notice "This product includes software licensed from Symbian Ltd (c) Symbian
+  Ltd 1998-9", no use of Symbian trademarks, indemnity, no further end-user distribution of those components.
+* No reverse engineering "except ... as expressly permitted by applicable law". The `objdump -d` view used here touched
+  `edll.o` and a few lib members only to learn thunk shape and size; only those facts are recorded, and the inspection
+  should not be extended without the owner's decision.
+* No patent licence; "licensed to you without fee".
 
 Analysis:
 1. *Does GPL apply, and which version?* Yes once `third_party/z80cpp` (GPL-3.0-only, no "or later") is linked into
    the same executable: the combined `.app` is a covered work under **GPLv3** (not v2, not "or later"). PatiSonic's own
    files stay MIT as files.
-2. *What SDK code ends up in the binary?* Import libraries normally contribute only import thunks/ordinal tables; the
-   code lives in the ROM DLLs. `edll.o` is the standard DLL entry stub (`_E32Dll` glue, static-init/exports
-   handling) and is real object code copied into every EPOC DLL; headers contribute inline functions and constants.
-   **Not yet verified by inspection** (needs `nm`/`objdump`/`size` of `edll.o` and the libs on the remote SDK; allowed
-   as a non-device task): list the sections and symbols they add to `netbook.app`.
-3. *GPLv3 section 1 "System Libraries".* The exception covers anything other than the work itself that (a) is
-   included in the normal packaging of a Major Component (OS kernel/window system, the compiler used, or an
-   interpreter) but is not part of it, and (b) serves only to enable use of the work with that component or implements
-   a Standard Interface with a publicly available source implementation. Section 6 then lets Corresponding Source omit
-   System Libraries and generally available tools used unchanged. `edll.o`/import libs plausibly count as part of the
-   compiler/OS packaging, but the argument is not certain: they are not a "Standard Interface" with public source, and
-   the "Major Component" reading is untested for a vendor SDK. **The System Libraries provisions do not grant any
-   right to redistribute proprietary SDK material; they only say how GPL's source obligations treat it.**
-4. *Practical position.* Because the SIS does not redistribute SDK files, the main exposure is (i) small SDK object code
-   (`edll.o`) statically merged into the binary, and (ii) whether the SDK licence permits distributing binaries that
-   contain it. GPL itself is enforced by the GPL copyright holders (e.g. Sánchez for the Z80 core); the SDK
-   owner's terms are a separate question. Many EPOC GPL applications exist, but that is precedent, not permission.
-5. *Mitigations if the check fails:* document the SDK as an external build prerequisite (not shipped, not part of
-   Corresponding Source); add a GPLv3 section 7 additional permission for linking with the ER5 SDK/runtime to PatiSonic's
-   **own** code (it cannot be granted for the Z80 core's code without the author); locate the original SDK
-   licence text (Psion SDK download terms) and record it; if `edll.o` content is non-trivial and its terms forbid
-   redistribution of derived binaries, replace it with a self-written `_E32Dll` entry stub (a known pattern; needs a
-   design check).
-Status: **open until `edll.o` is inspected and the SDK terms are found**; they gate the first *distributed* binary
-containing the core, not development work.
+2. *What SDK code ends up in the binary?* **[measured]** only 152 B of `edll.o` and about 322 twelve-byte import thunks
+   plus import tables. SDK headers add inline code/constants (not measured separately).
+3. *GPLv3 section 1 "System Libraries".* The exception covers non-work components that (a) are included in the normal
+   packaging of a Major Component (OS, window system, the compiler used) but are not part of it, and (b) serve only to
+   enable use of the work with that component or implement a Standard Interface with public source. The glue plausibly
+   fits (a)/(b) as OS/compiler interface stubs, but that reading is untested. Section 6 then lets Corresponding Source
+   omit System Libraries. **These provisions grant no right to redistribute proprietary SDK material; they only say
+   how GPL's source obligations treat it.**
+4. *Is the exposure trivial?* Technically yes: no algorithms or data, about 8 KB of ABI-forced glue, no SDK file in the
+   SIS. Legally the Symbian licence neither expressly allows nor forbids distributing a product embedding this glue; the
+   redistribution ban is aimed at copies of the SDK and its components, while the SDK's whole purpose is to build device
+   software, which supports the view that linking is intended. That is a reading, not stated text: **residual risk low
+   but not zero**. GPL enforcement belongs to GPL copyright holders; SDK terms are a separate matter.
+5. *Own `_E32Dll`/`edll.o` replacement?* Not worth it for licensing alone. It would remove only 152 B of about 8 KB of
+   SDK-derived glue; the import-lib thunks (3.9 KB) and ordinals stay SDK-derived and cannot be avoided without
+   self-made import libs from SDK-extracted ordinals (the same material). A stub is small (`_E32Dll` plus forwarding
+   wrappers only if the app calls any `Dll::*`; the map shows them reached only through `edll.o` itself), roughly 0.5-1
+   day with a load test on hardware, but carries load-time risk for no real legal gain. **Not recommended** unless the
+   owner wants "no SDK object code" as a principle.
+6. *Cheap mitigations, recommended:* (i) put the notice "This product includes software licensed from Symbian Ltd (c)
+   Symbian Ltd 1998-9" in About and `THIRD_PARTY_NOTICES.md` (strictly required only for redistributable components,
+   but states provenance); (ii) no Symbian name/logos in marketing; (iii) document the SDK as an external build
+   prerequisite, not shipped and not part of the Corresponding Source; (iv) a GPLv3 section 7 additional permission
+   for linking with the ER5 SDK/runtime for PatiSonic's **own** code (not grantable for the Z80 core without its
+   author); (v) do not copy the SDK licence text into the repo, only reference it.
+
+Status: **Q1b-5 reduced to a low residual risk**, no further engineering measurement needed. Remaining: explicit owner
+sign-off accepting the Symbian licence's silence on distributing products with linked import glue (or legal advice),
+plus mitigations (i)-(iv). It gates the first *distributed* binary containing the core, not development.
 
 ### 10.1 Phase 0 licensing work items (Q1 = option A)
 
@@ -755,9 +803,9 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
    GPL-3.0 and the source URL.
 6. **Version wording:** the core is treated as GPL-3.0-only ("GPL 3" headers, no "or later"); do not write
    "GPL-3.0-or-later" anywhere. Never remove upstream headers.
-7. **Q1b review (audit in 10.0; Q1b-1/3/4 resolved, remaining Q1b-2 lh5 provenance and Q1b-5 SDK terms/`edll.o` inspection):** audit `ay38912.cpp` and other QL32-derived or bundled sources (and their notices in QL32's
+7. **Q1b review (audit in 10.0; Q1b-1/3/4 resolved, remaining Q1b-2 lh5 provenance and Q1b-5 owner sign-off; SDK inspection done):** audit `ay38912.cpp` and other QL32-derived or bundled sources (and their notices in QL32's
    `THIRD_PARTY_NOTICES.md`, currently only linked from a branch) for GPL-3.0 compatibility; record results in
-   the notices file. Q1b-2 and Q1b-5 must be closed (or the lh5 option chosen) before the first distributed binary that contains the core; they do not block development work.
+   the notices file. Q1b-2 must be closed (or the lh5 option chosen) and Q1b-5 signed off by the owner before the first distributed binary that contains the core; they do not block development work.
    Wording needed (drafts for Phase 0):
    * `LICENSE`: keep MIT text and append: "Exception to scope: `third_party/z80cpp/` is GPL-3.0-only (see its `COPYING`).
      Binary distributions that include it are licensed under GPL-3.0."
@@ -777,7 +825,7 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
 | # | Question | Needed by | Default if unanswered |
 |---|---|---|---|
 | Q1 | ~~Accept GPL-3.0 (A), relicence (B) or switch core (C)?~~ **RESOLVED: A** (owner: "I keep it open source forever. No issue with that. A"). B dropped | — | A |
-| Q1b | **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 ER5 SDK/`edll.o` vs GPLv3 (10.0.3, not legal advice) | Phase 0 | lh5 option 1 then 2/3; inspect `edll.o`, find SDK terms |
+| Q1b | **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 residual owner sign-off on SDK glue (10.0.3, measured, not legal advice) | Phase 0 | lh5 option 1 then 2/3; Symbian notice + sign-off |
 | Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
 | Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
 | Q4 | Model the beeper (port 0xFE bit 4) as a mixed fourth voice? Requires a beeper edge→sample path outside `Ay38912` | Phase 4 | No (silent) |
