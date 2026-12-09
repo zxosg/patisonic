@@ -219,7 +219,7 @@ private:
 public:
     // Constructor de la clase
     explicit Z80(Z80operations *ops);
-    ~Z80();
+    ~Z80() {}
 
     // Acceso a registros de 8 bits
     // Access to 8-bit registers

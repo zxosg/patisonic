@@ -14,6 +14,16 @@ No algorithmic change is made.
 | P4 | `auto res = static_cast<int16_t>(...)` (3x), `auto offset = static_cast<int8_t>(...)` (6x) | error | explicit `int16_t` / `int8_t` |
 | P5 | `IntMode::IM0/IM1/IM2` on an unscoped enum (5x) | error | bare `IM0/IM1/IM2` |
 | P6 | non-static member initialisers (`prefixOpcode`, `ffIFF1`, `ffIFF2`, `pendingEI`, `activeNMI`, `modeINT`, `halted`, `pinReset`, four 256-byte flag tables) | error / would turn the tables into statics | initialisers removed; the same values are set at the start of the `Z80` constructor |
+| P7 | `virtual ~Z80operations() = default;` | virtual dtor makes GCC 3.0 emit a deleting variant | `protected:` non-virtual `~Z80operations() {}` |
+| P8 | `Z80::~Z80();` + `Z80::~Z80() = default;` | the out-of-line dtor references `__builtin_delete` (undefined symbol) | `~Z80() {}` inline in `z80.h`, definition removed from `z80.cpp` |
+
+Ownership rule (P7): `Z80operations` has a protected non-virtual destructor, so it cannot be deleted through a
+`Z80operations*`. The owner of a bus object destroys it through its concrete type, or keeps it on the stack/as a member.
+`Z80` never owns or deletes its bus. The gate compiles with `-Wno-non-virtual-dtor` because GCC 3.0 `-Wall` warns about
+the interface even though the destructor is protected.
+
+Timing: the core has no clock and no hard-coded I/O or memory timing; the bus adds T-states in every callback (see
+`docs/AY_IMPLEMENTATION.md` 4.4), so contention can be applied per address/port by a Spectrum bus.
 
 Coding rules for new code that uses the core: C++98 subset (no `override`, `nullptr`, `enum class`, `static_assert`,
 `auto`, `= default`, in-class initialisers, `<cstdint>`, `std::`); no writable statics or global constructors; no
@@ -22,4 +32,4 @@ floating point or division on the execution path; no allocation while rendering.
 Gate: `tools/z80-gate/` builds the core with the PatiSonic flags plus `-Wall -Werror` and links it into a throw-away
 DLL on the remote ER5 SDK: `psion build --config tools/z80-gate/z80-gate.psioncfg --project-dir . --out /tmp/z80gate`.
 `tools/z80-gate/check.sh` runs inside that build and fails on libgcc division/float helpers in `nm -u`, on non-empty
-`.data`, `.bss`, `.ctors` or `.dtors` in the core object, and prints the section sizes.
+`.data`, `.bss`, `.ctors` or `.dtors` in the core object, and fails on any undefined symbol in `nm -u` (the core must be self-contained); it prints the section sizes.

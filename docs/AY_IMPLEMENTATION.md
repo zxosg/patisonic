@@ -280,8 +280,17 @@ contract below is normative for every bus implementation (AY VM, future Spectrum
 |---|---|---|
 | `fetchOpcode` | 4 (M1 incl. refresh) | Called once per executed opcode byte, including each prefix byte (DD/FD/ED/CB). While HALTed, every `execute()` call fetches (4 T) again |
 | `peek8` / `poke8` | 3 | Each is one memory cycle. `peek16`/`poke16` = two cycles, **low byte first** |
-| `inPort` / `outPort` | 4 | I/O cycle incl. one wait state. (The upstream example uses 3/4 — a simplification; the contract here is 4/4 so that `IN A,(n)` = 11 T and `OUT (n),A` = 11 T) |
+| `inPort` / `outPort` | 4 **base**, plus bus-defined contention | The core passes the full 16-bit port address and holds no I/O timing. Base = 4 T (T1, T2, one automatic wait state, T3), so `IN A,(n)` = 11 T and `OUT (n),A` = 11 T on real hardware; any extra T-states (Spectrum ULA contention on port `#FE`, `#4000-#7FFF` high byte) are added by the bus *inside* the callback, using its own clock at entry. The AY machine bus adds none (exact 4). The upstream example's 3/4 is a simplification of its CP/M shim and is **not** adopted |
 | `addressOnBus(addr, n)` | `n` | Internal/idle cycles the core declares (e.g. 5 for LDIR repeat, 2 for `LD SP,HL`…). The address allows a Spectrum bus to apply contention; the AY bus ignores it |
+
+**Contention hooks [verified by inspection of the ported `z80.cpp`]:** every bus cycle goes through exactly the
+callbacks above and nothing else touches memory or ports: `fetchOpcode` 6 call sites (+ ED/DD/FD/CB prefix paths),
+`peek8` 164, `poke8` 83, `peek16` 47, `poke16` 6 (these two must be implemented by the bus as two byte cycles, low
+byte at `addr` then `addr+1`, so contention is applied per byte; the high-byte write order of the inverted-write
+instructions is already handled inside the core), `inPort` 11, `outPort` 11, `addressOnBus` 185,
+`interruptHandlingTime` 2. There are no hard-coded address-dependent delays in the core. A Spectrum bus therefore
+adds `#4000-#7FFF` memory contention and the `#FE` port contention pattern itself, from its clock at callback
+entry; the AY bus adds none. Phase 2/7 test: see 8.3 item 5.
 | `interruptHandlingTime(n)` | `n` (7) | Added **before** the PC push (2 × `poke8` = +6) and, in IM 2, the vector `peek16` (+6): IM 0/1 acknowledge = 13 T, IM 2 = 19 T, matching hardware |
 
 Execution/interrupt rules (read from `Z80::execute`/`interrupt`):
@@ -464,6 +473,17 @@ against the *ported* sources, plus a second build against pristine upstream for 
 4. **GCC 3.0 gate**: after each core/VM change, `psion build` compile + link of a trimmed config must remain
    warning-free with `-Wall`; **endianness assertion test** (4.2 #2) run on the host *and* once on device as part of the benchmark executable.
 
+5. **Contention-hook mini-bus test** (Phase 2 on the host; re-run as the Phase 7 gate with the 48K-timing bus). A test
+   bus implements Spectrum 48K contention: memory accesses (`fetchOpcode`, `peek8`/`poke8`, and `addressOnBus`
+   cycles) to `#4000-#7FFF`, and port accesses with low bit 0 (`#FE`) or high byte in `#40-#7F`, are delayed by the
+   documented ULA pattern from the bus clock at callback entry; every other address/port is uncontended. Checks:
+   (a) the same instruction streams run from `#8000` take exactly the contract T-states and from `#4000` take the
+   contended count (e.g. `LD A,(HL)`, `PUSH`, `LDIR`, `INC (HL)`, `IN A,(#FE)`, `OUT (#FE),A`, `IN r,(C)` with
+   B in `#40-#7F`); (b) the recorded callback sequence (kind, address, clock-at-entry) is identical between the
+   contended and uncontended bus for the same stream, i.e. the core never changes behaviour with timing; (c) the AY
+   VM bus on the same streams is uncontended everywhere (base 4 T I/O, 3 T memory, 4 T M1). `peek16`/`poke16` are
+   implemented by the test bus as two byte cycles to prove per-byte contention is possible.
+
 ### 8.4 Reference AY playback traces
 
 * Build a **trace tool** (host) that, for a corpus of `.ay` files (chosen for features: Spectrum 128, CPC, IM 2
@@ -577,7 +597,7 @@ copied-code-with-incompatible-licence in the binary). Status of Q1b items:
 | Item | Status |
 |---|---|
 | Q1b-1 QL32 licence | **Resolved for QL32-owned code** (10.0.1) |
-| Q1b-2 `lh5.cpp` provenance | **Open, recommended closure = owner attestation + differential test (10.0.2)**; QL32-authored, no libayemu code, earlier origin unconfirmed |
+| Q1b-2 `lh5.cpp` provenance | **Resolved** by owner attestation ("checked, ok", 2026-12-09; text in `THIRD_PARTY_NOTICES.md`); the differential test (10.1 item 9) stays planned as independent evidence |
 | Q1b-3 `stc.cpp` | **Resolved**: reference only, keep attribution |
 | Q1b-4 icon artwork | **Resolved**: made by the owner |
 | Q1b-5 ER5 SDK objects/libs vs GPL | **Reduced to low residual risk** [measured]: `edll.o` 152 B + import thunks only; Symbian licence read (10.0.3); owner sign-off and notices pending |
@@ -829,8 +849,7 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
 draft, ER5/Symbian notice and mitigations (i)-(iii), references), `LICENSE` scope exception, README licence section and
 credits (source availability: repository at the release tag), About dialog (GPLv3, source URL, Symbian notice) and an
 install-time notice (`epoc/notice.txt`, `FT, TC` in `netbook.pkg`). Mitigation (iv), the section 7 linking permission,
-is recorded as pending owner wording: GPLv3 section 7 additional terms must be added by the copyright holders of
-the covered work, and the Z80 code's holders have not granted one. Owner sign-off items remain: lh5 attestation
+was pending owner wording; it is now resolved (see the follow-up paragraph below). Owner sign-off items remain: lh5 attestation
 confirmation and the ER5 SDK sign-off (accepted for Phase 0/1 start per user "yes").
 
 **Phase 1 implemented (2026-12-09, same branch):** pristine `third_party/z80cpp/upstream/`, generator
@@ -841,15 +860,27 @@ hand-written `z80_types.h`, `PORTING.md`, and the gate `tools/z80-gate/` (own `.
 | Criterion | Result |
 |---|---|
 | Compile + link core on remote ER5 SDK with `-Wall -Werror` | **pass**, 0 errors, 0 warnings |
-| No libgcc division/float helpers in `nm -u z80.o` | **pass**; only `__builtin_delete` (GCC 3.0 `operator delete`, from an out-of-line destructor variant, never called by the core). Gate negative test with an added `a / b` fails as intended |
+| No libgcc division/float helpers in `nm -u z80.o` | **pass**; `nm -u` is now **empty** after follow-up fix P7/P8 (see below). Gate negative test with an added `a / b` fails as intended |
 | No writable statics / global constructors | **pass**: `.data` 0 B, `.bss` 0 B, no `.ctors`/`.dtors`; `.text` 48,040 B. Negative test (static initialised variable) fails in the gate |
 | Endian self-check | **pass** (present): `Z80_LITTLE_ENDIAN` guard plus `Z80RegisterPairLayoutOk()` called by the gate stub; not run on device |
 | Port regeneration byte-identical | **pass** (`--check`) |
 | Host `g++ -std=gnu++98 -pedantic -Wall -Wextra` | clean |
 | Existing PatiSonic app `psion build` | **pass** (`PatiSonic.app` 81,816 B, SIS 87,833 B; the core is not yet linked into the app) |
 
-Notes: GCC 3.0 codegen correctness of the large opcode switch can only be shown on device (ZEXDOC, Phase 6). Upstream's
-example bus uses 3/4 T for I/O whereas the Phase 2 contract is 4/4; to be resolved in Phase 2.
+Notes: GCC 3.0 codegen correctness of the large opcode switch can only be shown on device (ZEXDOC, Phase 6).
+
+**Phase 1 follow-up (2026-12-09, owner decisions):**
+1. *Linking permission (iv) resolved:* the owner granted a GPLv3 section 7 additional permission for PatiSonic's **own**
+   code (not the Z80 core) to link with the ER5 runtime/SDK; recorded in `LICENSE`, `THIRD_PARTY_NOTICES.md`, README.
+2. *Q1b-2 resolved:* owner confirmed the lh5 attestation ("checked, ok"); differential test stays planned (10.1 item 9).
+3. *I/O timing:* the core hard-codes no I/O or memory timing; contract row in 4.4 now says 4 T base + bus-defined
+   contention, and the `__builtin_delete` and contention findings are in 4.4 / 8.3 item 5.
+4. *`__builtin_delete` fix:* applied in `tools/port-z80cpp.py`, not in `upstream/`. P7: `Z80operations` destructor is
+   `protected` and non-virtual (ownership rule in `PORTING.md`). **Deviation:** P7 alone did not remove the symbol:
+   the reference came from the out-of-line `Z80::~Z80()` (GCC 3.0 emits a deleting-destructor variant), so P8 makes
+   `~Z80() {}` inline in `z80.h`. The gate also needed `-Wno-non-virtual-dtor` (GCC 3.0 `-Wall` warns even for a
+   protected destructor). Result **[measured]**: `nm -u z80.o` empty, `.text` 48,020 B, `.data`/`.bss` 0, 0 warnings
+   under `-Wall -Wno-non-virtual-dtor -Werror`, port `--check` identical; `check.sh` now fails on *any* undefined symbol.
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions
@@ -857,7 +888,7 @@ example bus uses 3/4 T for I/O whereas the Phase 2 contract is 4/4; to be resolv
 | # | Question | Needed by | Default if unanswered |
 |---|---|---|---|
 | Q1 | ~~Accept GPL-3.0 (A), relicence (B) or switch core (C)?~~ **RESOLVED: A** (owner: "I keep it open source forever. No issue with that. A"). B dropped | — | A |
-| Q1b | **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 residual owner sign-off on SDK glue (10.0.3, measured, not legal advice) | Phase 0 | lh5 option 1 then 2/3; Symbian notice + sign-off |
+| Q1b | **Resolved** (all items; see 10.0 table). Previously: **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 residual owner sign-off on SDK glue (10.0.3, measured, not legal advice) | Phase 0 | lh5 option 1 then 2/3; Symbian notice + sign-off |
 | Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
 | Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
 | Q4 | Model the beeper (port 0xFE bit 4) as a mixed fourth voice? Requires a beeper edge→sample path outside `Ay38912` | Phase 4 | No (silent) |

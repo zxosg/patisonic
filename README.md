@@ -42,7 +42,7 @@ The archive contains `netbook-music.sis`, which bundles the app and recognizer, 
 
 ## Licence
 
-PatiSonic's own source files are MIT-licensed (`LICENSE`). `third_party/z80cpp/` is GPL-3.0-only, so **release binaries (SIS, `.app`) that include it are distributed under the GNU General Public License, version 3**, with no warranty. The corresponding source for each release is this repository at the release tag: https://github.com/zxosg/patisonic. The build needs the ER5 C++ SDK, which is not distributed here and is obtained under its own licence. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all notices.
+PatiSonic's own source files are MIT-licensed (`LICENSE`). `third_party/z80cpp/` is GPL-3.0-only, so **release binaries (SIS, `.app`) that include it are distributed under the GNU General Public License, version 3**, with no warranty. The corresponding source for each release is this repository at the release tag: https://github.com/zxosg/patisonic. The build needs the ER5 C++ SDK, which is not distributed here and is obtained under its own licence. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all notices, including the GPLv3 section 7 permission to link PatiSonic's own code with the ER5 runtime.
 
 ## Credits
 

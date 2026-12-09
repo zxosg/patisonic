@@ -10,9 +10,9 @@ arm-epoc-pe-nm -u $obj | tee undef.txt
 if grep -E '^__(u?div|u?mod|mul|add|sub|neg|eq|ne|lt|le|gt|ge|fix|float|extend|trunc)[a-z0-9]*$|__aeabi|__fp|_fpadd|_fpmul|_fpdiv' undef.txt; then
   echo "FAIL: libgcc division/float helper referenced by the core"; fail=1
 fi
-# Only pure-virtual-free, bus-only dependencies are expected; anything else is listed for review.
-if grep -v -E '^$' undef.txt | grep -v -E '__pure_virtual|operator (new|delete)|__builtin_' ; then
-  echo "NOTE: undefined symbols above are not on the expected list"; 
+# The core must be self-contained: any undefined symbol at all (incl. __builtin_delete) fails the gate.
+if grep -q -v -E '^$' undef.txt; then
+  echo "FAIL: core object has undefined symbols"; fail=1
 fi
 
 echo "== objdump -h $obj"

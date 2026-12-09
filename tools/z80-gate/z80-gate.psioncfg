@@ -10,7 +10,7 @@
   "workdir": "tools/z80-gate",
   "compile": {
     "units": ["z80", "z80_gate"],
-    "cxxflags": ["-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-Wall", "-Werror"]
+    "cxxflags": ["-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-Wall", "-Wno-non-virtual-dtor", "-Werror"]
   },
   "targets": [
     {

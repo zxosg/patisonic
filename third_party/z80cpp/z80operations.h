@@ -10,7 +10,10 @@ class Z80operations {
 public:
     Z80operations() {}
 
-    virtual ~Z80operations() {}
+protected:
+    ~Z80operations() {}
+
+public:
 
     /* Read opcode from RAM */
     virtual uint8_t fetchOpcode(uint16_t address) = 0;

@@ -13,12 +13,19 @@ source is this repository at the tag of the release: https://github.com/zxosg/pa
   `third_party/z80cpp/UPSTREAM.md` and `PORTING.md`. Licence text: `third_party/z80cpp/COPYING`.
 - **QL/32 music engines** (AY synthesiser, VTX, YM, PT3, SQT, MOD loaders and players, and the LH5 decoder).
   Copyright QL/32 contributors, MIT licence (https://github.com/zxosg/ql32, `LICENSE`). Adapted into `src/`.
-- **lh5.cpp (LH5 decoder).** Owner attestation (draft, to be confirmed by the owner before the first distributed
-  binary): "`src/lh5.cpp` was written by the QL/32 project owner for VTX playback, added in QL/32 commit `add03ee`,
+- **lh5.cpp (LH5 decoder).** Owner attestation (confirmed by the owner, 2026-12-09): "`src/lh5.cpp` was written by the QL/32 project owner for VTX playback, added in QL/32 commit `add03ee`,
   and later reused for compressed YM. It contains no code copied from libayemu, ST-Sound/LzhLib or any other LHA
   decoder, to the owner's knowledge. It is licensed MIT like the rest of QL/32." Evidence: `docs/AY_IMPLEMENTATION.md`
   section 10.0.2. Planned check: a differential test of the decoder against an independent LH5 implementation.
 - **Icons and artwork** in `assets/`: made by the project owner; same licence as PatiSonic's sources.
+
+## Linking permission for the ER5 runtime
+
+Additional permission under GNU GPL version 3 section 7, granted by the owner for PatiSonic's **own** code (all files
+outside `third_party/`): you may convey a combined work that links this code with the Symbian EPOC32 R5 runtime and SDK
+import libraries and entry stub (`edll.o`, import libraries), and the permission applies to that linking only. It is
+not granted for `third_party/z80cpp/`, whose authors have not given it. If you modify the code you may remove this
+permission from your version.
 
 ## ER5 SDK and platform
 

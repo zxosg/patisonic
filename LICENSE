@@ -25,3 +25,6 @@ is not covered by the MIT text above. Binary distributions (SIS, `.app`) that
 include it are licensed under the GNU General Public License, version 3.
 The corresponding source is https://github.com/zxosg/patisonic at the release
 tag. See `THIRD_PARTY_NOTICES.md`.
+
+Additional permission under GPLv3 section 7 (PatiSonic's own code only, not `third_party/`): linking that code with the
+Symbian EPOC32 R5 runtime and SDK stubs/import libraries when conveying a combined work is permitted.

@@ -66,7 +66,6 @@ Z80::Z80(Z80operations *ops) {
     reset();
 }
 
-Z80::~Z80() {}
 
 RegisterPair Z80::getPairIR() const {
     RegisterPair IR;

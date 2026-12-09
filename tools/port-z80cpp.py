@@ -107,7 +107,10 @@ def port_operations():
     t = read("z80operations.h")
     t = sub(t, "#include <cstdint>", '#include "z80_types.h"', 1, "P1 z80operations.h")
     t = sub(t, "    Z80operations() = default;", "    Z80operations() {}", 1, "P3 ctor")
-    t = sub(t, "    virtual ~Z80operations() = default;", "    virtual ~Z80operations() {}", 1, "P3 dtor")
+    # P7: protected non-virtual destructor, so GCC 3.0 emits no deleting-destructor
+    # variant (which would reference __builtin_delete). Nobody deletes through Z80operations*.
+    t = sub(t, "    virtual ~Z80operations() = default;",
+            "protected:\n    ~Z80operations() {}\n\npublic:", 1, "P7 dtor")
     return BANNER % "z80operations.h" + t
 
 
@@ -118,6 +121,8 @@ def port_header():
     t = sub(t, "uint8_t prefixOpcode = { 0x00 };", "uint8_t prefixOpcode;", 1, "P6 prefixOpcode")
     for name in ("ffIFF1", "ffIFF2", "pendingEI", "activeNMI", "halted", "pinReset"):
         t = sub(t, "bool %s = false;" % name, "bool %s;" % name, 1, "P6 " + name)
+    # P8: inline destructor; GCC 3.0 emits an out-of-line deleting variant (-> __builtin_delete) otherwise
+    t = sub(t, "    ~Z80();", "    ~Z80() {}", 1, "P8 dtor decl")
     t = sub(t, "IntMode modeINT = IntMode::IM0;", "IntMode modeINT;", 1, "P6 modeINT")
     for name in ("sz53n_addTable", "sz53pn_addTable", "sz53n_subTable", "sz53pn_subTable"):
         t = sub(t, "uint8_t %s[256] = {};" % name, "uint8_t %s[256];" % name, 1, "P6 " + name)
@@ -126,7 +131,7 @@ def port_header():
 
 def port_source():
     t = read("z80.cpp")
-    t = sub(t, "Z80::~Z80() = default;", "Z80::~Z80() {}", 1, "P3 dtor")
+    t = sub(t, "Z80::~Z80() = default;\n", "", 1, "P8 dtor definition (now inline in z80.h)")
     t = sub(t, "auto res = static_cast<int16_t>", "int16_t res = static_cast<int16_t>", 3, "P4 res")
     t = sub(t, "auto offset = static_cast<int8_t>", "int8_t offset = static_cast<int8_t>", 6, "P4 offset")
     t = sub(t, "IntMode::IM0", "IM0", 2, "P5 IM0")
