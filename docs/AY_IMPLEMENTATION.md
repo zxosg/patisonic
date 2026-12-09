@@ -11,9 +11,10 @@ inspected) or **[estimate]** (not measured; must be confirmed by the benchmarks 
 
 ## 0. Executive summary and decision gates
 
-1. **Licensing is the blocking issue.** The preferred baseline (z80cpp, vendored in ZXMetalCircle) is **GPL-3.0**.
-   PatiSonic is **MIT**. A PatiSonic binary/SIS that contains the core can only be distributed under GPL-3.0 terms.
-   A human decision is required *before Phase 1* (section 2.3, Q1).
+1. **Licensing (Q1 resolved: option A).** The baseline (z80cpp, vendored in ZXMetalCircle) is **GPL-3.0**.
+   PatiSonic sources are **MIT**. The project owner decided to accept GPL-3.0 for distributed binaries ("I keep it
+   open source forever. No issue with that. A"); no relicence request will be made. The remaining licence check
+   is Q1b (compatibility of QL32-derived and other bundled code with a GPL-3.0 binary); see section 2.3.
 2. **The core is portable to GCC 3.0 with a small, mechanical, behaviour-neutral port.** A mechanically ported
    `z80.cpp` was compiled with the real ER5 compiler through `psion build` using the production flags
    (`-O2 -march=armv4t -mapcs-32 -mshort-load-bytes -msoft-float -fno-builtin -fcheck-new -fvtable-thunks -Wall`):
@@ -29,7 +30,7 @@ inspected) or **[estimate]** (not measured; must be confirmed by the benchmarks 
 5. Work is split into 8 phases, each with independent acceptance criteria (section 10). Phases 0–2 are
    host-only; the first EPOC32 artefact appears in Phase 3.
 
-Decision gates (nothing in Phase 1+ starts before these are answered): **Q1 license**, **Q2 upstream baseline
+Decision gates (nothing in Phase 1+ starts before these are answered): **Q1b bundled-code licence check** (Q1 is resolved), **Q2 upstream baseline
 provenance**, **Q3 multi-song UX** (section 11).
 
 ---------------------------------------------------------------------------------------------------------------
@@ -150,7 +151,7 @@ Consequences:
   provenance (commit ids, authorship chain Sánchez → deesix → ZXMetalCircle) are kept; our modifications are
   documented in-file and in `PORTING.md`.
 
-Options for Q1 (pick one before Phase 1):
+**Q1 decision (resolved): option A.** Options that were considered:
 
 | | Option | Effect | Cost/risk |
 |---|---|---|---|
@@ -158,8 +159,9 @@ Options for Q1 (pick one before Phase 1):
 | B | Ask José Luis Sánchez (jspeccy@gmail.com per upstream README) for a permissive/LGPL licence or dual-licence grant for the C++ port (and the Java original) | Keeps MIT | Needs a reply; may be refused; deesix's port needs the same consent chain; also requires ZXMetalCircle's own Q fix to be clean (it is by the original author per README) |
 | C | Choose a permissively-licensed core instead (e.g. floooh/chips `z80.h` zlib, superzazu/z80 MIT) | Keeps MIT | **Contradicts the stated architecture decision** and needs a fresh compat/timing/GCC 3.0 evaluation (C99/C11 single-header cores are likely not GCC 3.0-clean either); listed only as a fallback if A and B are both unacceptable |
 
-Recommendation: **A as the default plan**, start B in parallel (it is cheap and would remove the constraint
-for later phases). Everything below is written so the core can be swapped without touching the VM (the bus
+Decision: **A** (project owner, who commits to keeping the project open source). B is dropped: no relicence request
+is made to the author. C is not pursued. Consequences are turned into Phase 0 deliverables below.
+Everything is still written so the core can be swapped without touching the VM (the bus
 interface is the stable contract).
 
 ---------------------------------------------------------------------------------------------------------------
@@ -533,7 +535,7 @@ for later phases and needs the owner's approval for deploys.
 
 | Phase | Deliverable | Independent acceptance criteria |
 |---|---|---|
-| **0 — Decisions & provenance** | Answers to Q1–Q3; `third_party/z80cpp/{COPYING,UPSTREAM.md}` plan agreed; licence notice text drafted | Written decision on licence option A/B/C; owner sign-off on baseline commit ids; no code |
+| **0 — Decisions & provenance** | Answers to Q1–Q3; `third_party/z80cpp/{COPYING,UPSTREAM.md}` plan agreed; licence notice text drafted; see 'Phase 0 licensing work items' below | Q1 recorded as option A (done); Q1b review complete; notice, LICENSE/README and source-availability wording agreed; owner sign-off on baseline commit ids; no code |
 | **1 — Port & GCC 3.0 gate** | Pristine `upstream/`, `tools/port-z80cpp.py`, ported `z80*.{h,cpp}`, `PORTING.md`; trimmed `.psioncfg` (project-local) that compiles/links the core alone | `psion build` compile **and link** of core with PatiSonic flags + `-Wall`: 0 errors/0 warnings; no libgcc division/float symbols (`nm -u`); no writable statics (`objdump -h` `.data`/`.bss` empty for core); endian self-check present; regenerating the port is byte-identical to the committed files |
 | **2 — Host verification** | `tests/z80/`: CP/M shim, ZEXDOC/ZEXALL, timing & interrupt tests, differential vs pristine upstream | ZEXDOC+ZEXALL all `OK` on ported build and CRCs identical to pristine; 100 % of unprefixed/CB/ED/DD/FD/DDCB opcodes pass the T-state + bus-order comparison; interrupt test list (8.3.2) passes; builds clean with `-std=gnu++98 -pedantic` |
 | **3 — AY machine & trace tooling (host)** | `ay_file`, `ay_machine`, trace tool, corpus | Parser rejects every malformed corpus file without out-of-range access (ASAN/UBSAN clean); register-image sequence matches GME oracle on the agreed corpus; deviations listed and explained; zero allocations after init (instrumented allocator test) |
@@ -545,13 +547,41 @@ for later phases and needs the owner's approval for deploys.
 Each phase merges on its own, with a green `psion build` of the existing app, and with the previous
 phase's acceptance rerun.
 
+### 10.1 Phase 0 licensing work items (Q1 = option A)
+
+No relicence request is sent. Planned, to be done in Phase 0/1 (none done in this plan-only task):
+
+1. **Licence boundary:** the core lives in `third_party/z80cpp/` with its own `COPYING` (GPL-3.0 text) and
+   unmodified per-file GPL headers; our changes are marked in-file and in `PORTING.md`. MIT files stay MIT as files.
+2. **`LICENSE` / new `NOTICE` (or `THIRD_PARTY_NOTICES.md`):** keep MIT for PatiSonic's own sources; state that
+   binaries (SIS/`.app`) that include `third_party/z80cpp` are distributed under **GPL-3.0**, listing the
+   copyright chain (José Luis Sánchez 2008–2015; deesix C++ port; ZXMetalCircle; PatiSonic modifications) and the
+   three recorded commit ids. Do not claim "MIT-only" for the product.
+3. **`README.md`:** add a licence section with the same statement, the GPL-3.0 notice for binaries, and the
+   no-warranty text; keep the existing QL32 notices link.
+4. **Source availability:** GPL-3 section 6 requires the *corresponding source* for each distributed binary
+   (complete source plus build scripts: `tools/build*.sh`, `.psioncfg` or its project-local equivalent, port
+   script). Plan: publish releases from tagged commits of the public repository and put the repository URL and tag in
+   the release notes and README; if binaries are ever hosted separately, link them to the tag (or include a
+   written offer). The `.psioncfg` is currently in the separate toolchain repo (Q8): either copy a config into this
+   repo or reference a pinned toolchain commit, so that the corresponding source is complete.
+5. **In-app/SIS notice:** add a short licence line (for example in the About dialog and the `.pkg` text) naming
+   GPL-3.0 and the source URL.
+6. **Version wording:** the core is treated as GPL-3.0-only ("GPL 3" headers, no "or later"); do not write
+   "GPL-3.0-or-later" anywhere. Never remove upstream headers.
+7. **Q1b review:** audit `ay38912.cpp` and other QL32-derived or bundled sources (and their notices in QL32's
+   `THIRD_PARTY_NOTICES.md`, currently only linked from a branch) for GPL-3.0 compatibility; record results in
+   the notices file. Any incompatible item blocks release of a binary containing the core.
+8. **Test/reference data:** Fuse vectors (GPL-2+) and GME (LGPL-2.1) stay out of shipped binaries; GPL-2-only
+   material must not be combined into the binary.
+
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions
 
 | # | Question | Needed by | Default if unanswered |
 |---|---|---|---|
-| Q1 | Accept GPL-3.0 for distributed binaries (A), seek relicence from the author (B), or switch core (C)? | Phase 0 | A, plus B in parallel |
+| Q1 | ~~Accept GPL-3.0 (A), relicence (B) or switch core (C)?~~ **RESOLVED: A** (owner: "I keep it open source forever. No issue with that. A"). B dropped | — | A |
 | Q1b | Are the QL32-derived pieces (`ay38912.cpp` etc.) and every other bundled item compatible with a GPL-3.0 binary? (README only links QL32's notices on a branch) | Phase 0 | Review before release |
 | Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
 | Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
@@ -573,7 +603,7 @@ phase's acceptance rerun.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | GPL-3.0-only core in an MIT project | Distribution terms of the product change; potential non-compliance if overlooked | Q1 gate, isolated directory, notices, README statement, release checklist |
-| Missing upstream `LICENSE` file in `jsanchezv/z80cpp` | Weak provenance for the grant | Reference `Z80Core/LICENSE.md` and ZXMetalCircle's GPL text in `UPSTREAM.md`; ask the author to add a file (part of B) |
+| Missing upstream `LICENSE` file in `jsanchezv/z80cpp` | Weak provenance for the grant | Reference `Z80Core/LICENSE.md` and ZXMetalCircle's GPL text in `UPSTREAM.md`; optionally suggest the author add a file (no relicence request) |
 | Silent big-endian register-pair layout under GCC 3.0 | Totally wrong emulation without any compile diagnostic | Force little-endian; runtime + compile-time self-checks in host and device tests |
 | GCC 3.0 optimiser/codegen defects on the huge `switch` bodies | Wrong code that host tests cannot reveal | On-device ZEXDOC (only authoritative gate), `-O2` first, bisect to `-O1` per function if needed |
 | Throughput on SA-1100 below estimate | AY playback underruns or UI starvation | HALT fast-forward; measured budgets; then devirtualise (C++), never ARM asm first |
