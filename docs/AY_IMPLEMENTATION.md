@@ -818,6 +818,20 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
 8. **Test/reference data:** Fuse vectors (GPL-2+) and GME (LGPL-2.1) stay out of shipped binaries; GPL-2-only
    material must not be combined into the binary.
 
+
+9. **lh5 differential test (Q1b-2, planned, host-only, not a rewrite):** `tests/lh5/` compares `src/lh5.cpp` output
+   against an independent LH5 implementation (for example Python/`lhasa`/7-Zip decoding of the same archives, built
+   outside the tree and never shipped) on the corpus of compressed VTX/YM files plus synthetic streams; it is added
+   with the Phase 2 host harness, and the owner attestation draft is in `THIRD_PARTY_NOTICES.md`.
+
+**Phase 0 implemented (2026-12-09, branch `jan-pal-ay-z80-core-plan`):** `third_party/z80cpp/{COPYING,UPSTREAM.md}`
+(baseline `bff37d3…`, chain `2b276f0…`, `c4f267e…`), `THIRD_PARTY_NOTICES.md` (z80cpp chain, QL32 MIT, lh5 attestation
+draft, ER5/Symbian notice and mitigations (i)-(iii), references), `LICENSE` scope exception, README licence section and
+credits (source availability: repository at the release tag), About dialog (GPLv3, source URL, Symbian notice) and an
+install-time notice (`epoc/notice.txt`, `FT, TC` in `netbook.pkg`). Mitigation (iv), the section 7 linking permission,
+is recorded as pending owner wording: GPLv3 section 7 additional terms must be added by the copyright holders of
+the covered work, and the Z80 code's holders have not granted one. Owner sign-off items remain: lh5 attestation
+confirmation and the ER5 SDK sign-off (accepted for Phase 0/1 start per user "yes").
 ---------------------------------------------------------------------------------------------------------------
 
 ## 11. Open technical questions

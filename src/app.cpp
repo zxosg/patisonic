@@ -1884,7 +1884,9 @@ void CMusicUi::HandleCommandL(TInt command)
             break;
         case EPlayerAbout:
             iEikonEnv->AlertWin(_L("PatiSonic 0.4.8 | Omega / Patisoners 2026"),
-                _L("Eikon, RDevSound and QL32 music engines | MIT license"));
+                _L("GPLv3 binary, no warranty. Source: github.com/zxosg/patisonic | Eikon, RDevSound and QL32 music engines"));
+            iEikonEnv->AlertWin(_L("Licences"),
+                _L("This product includes software licensed from Symbian Ltd (c) Symbian Ltd 1998-9"));
             break;
         case EEikCmdExit:
             if (!iClosing) SaveSettings();

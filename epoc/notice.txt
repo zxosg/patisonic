@@ -1,0 +1,8 @@
+PatiSonic 0.4.8 - Omega / Patisoners 2026
+
+This binary includes a Z80 core under the GNU General Public License,
+version 3 (GPL-3.0), and is distributed under GPL-3.0 with NO WARRANTY.
+Source code and notices: https://github.com/zxosg/patisonic (release tag).
+PatiSonic's own source files are MIT licensed. QL/32 parts are MIT.
+
+This product includes software licensed from Symbian Ltd (c) Symbian Ltd 1998-9.

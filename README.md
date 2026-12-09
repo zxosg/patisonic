@@ -26,6 +26,7 @@ Before upgrading from 0.4.0 or 0.4.1, remove the old PatiSonic package through *
 - `src/` contains the app, recognizer, audio engine, and tracker decoders.
 - `epoc/` contains Eikon resources, export definitions, and the SIS package definition.
 - `tools/` contains the build and icon generators.
+- `third_party/z80cpp/` holds the GPL-3.0 Z80 core (not used by the player yet) and its port to the ER5 toolchain.
 - `assets/icons/` contains the artwork and the five icon and mask pairs used by the build.
 
 ## Build
@@ -39,11 +40,15 @@ tar -xf patisonic-build.tar
 
 The archive contains `netbook-music.sis`, which bundles the app and recognizer, plus the compiled components. The application UID is `0x0F4E4250`, and the recognizer UID is `0x0F4E4251`. The build uses the checked-in icon bitmaps. To regenerate them from the PNG artwork, run `python3 tools/make-icons.py` with FFmpeg on PATH.
 
+## Licence
+
+PatiSonic's own source files are MIT-licensed (`LICENSE`). `third_party/z80cpp/` is GPL-3.0-only, so **release binaries (SIS, `.app`) that include it are distributed under the GNU General Public License, version 3**, with no warranty. The corresponding source for each release is this repository at the release tag: https://github.com/zxosg/patisonic. The build needs the ER5 C++ SDK, which is not distributed here and is obtained under its own licence. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for all notices.
+
 ## Credits
 
-Omega / Patisoners 2026. AY, tracker and decompression code includes adaptations from [QL32](https://github.com/zxosg/ql32). The compiled STC implementation used the [ZXTune format code](https://github.com/vitamin-caig/zxtune/blob/develop/src/formats/chiptune/aym/soundtracker_compiled.cpp) as a reference. PatiSonic uses Eikon and the ER5 RDevSound API.
+Omega / Patisoners 2026. AY, tracker and decompression code includes adaptations from [QL32](https://github.com/zxosg/ql32), which is MIT-licensed. The compiled STC implementation used the [ZXTune format code](https://github.com/vitamin-caig/zxtune/blob/develop/src/formats/chiptune/aym/soundtracker_compiled.cpp) as a reference. PatiSonic uses Eikon and the ER5 RDevSound API. This product includes software licensed from Symbian Ltd (c) Symbian Ltd 1998-9.
 
-See the [QL32 third-party notices for the `codex/mod-playback` branch](https://github.com/zxosg/ql32/blob/codex/mod-playback/THIRD_PARTY_NOTICES.md) for attribution and license notices for the upstream code.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and licence notices.
 
 ## Backlog
 

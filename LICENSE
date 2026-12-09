@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Exception to scope: `third_party/z80cpp/` is GPL-3.0-only (see its `COPYING`) and
+is not covered by the MIT text above. Binary distributions (SIS, `.app`) that
+include it are licensed under the GNU General Public License, version 3.
+The corresponding source is https://github.com/zxosg/patisonic at the release
+tag. See `THIRD_PARTY_NOTICES.md`.
