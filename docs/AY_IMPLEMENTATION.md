@@ -30,7 +30,7 @@ inspected) or **[estimate]** (not measured; must be confirmed by the benchmarks 
 5. Work is split into 8 phases, each with independent acceptance criteria (section 10). Phases 0–2 are
    host-only; the first EPOC32 artefact appears in Phase 3.
 
-Decision gates (nothing in Phase 1+ starts before these are answered): **Q1b bundled-code licence check** (Q1 is resolved), **Q2 upstream baseline
+Decision gates (nothing in Phase 1+ starts before these are answered): **Q1b-2/Q1b-5 residual licence items** (Q1 is resolved; gate the first distributed binary), **Q2 upstream baseline
 provenance**, **Q3 multi-song UX** (section 11).
 
 ---------------------------------------------------------------------------------------------------------------
@@ -556,28 +556,123 @@ reports **no licence** and the checkout has **no `LICENSE`/`COPYING`**.
 
 | Piece | Origin / holder | Licence evidence | GPL-3.0 binary? |
 |---|---|---|---|
-| `src/ay38912.cpp` | Adapted from QL32-mod `src/music/ay38912.cpp` (zxosg/Omega, git authors `omega`/`zxosg`); header says zxtune used as behaviour reference only | QL32: owner states MIT, but **no LICENSE file in QL32** | OK by owner statement; **action: add MIT LICENSE to QL32** (Q1b-1) |
-| `src/pt3.cpp`, `pt3_tables.cpp`, `sqt.cpp`, `mod.cpp` | Same: adapted from QL32-mod; QL32 notices say independent implementations, Bulba tables/behaviour as reference, OpenMPT comparison only, "no player source copied" | As above | OK, same action; note tables are factual data (period tables) |
+| `src/ay38912.cpp` | Adapted from QL32-mod `src/music/ay38912.cpp` (zxosg/Omega, git authors `omega`/`zxosg`); header says zxtune used as behaviour reference only | QL32 `main` now has an MIT `LICENSE` (see Q1b-1) | OK (Q1b-1 resolved for QL32-owned code) |
+| `src/pt3.cpp`, `pt3_tables.cpp`, `sqt.cpp`, `mod.cpp` | Same: adapted from QL32-mod; QL32 notices say independent implementations, Bulba tables/behaviour as reference, OpenMPT comparison only, "no player source copied" | As above | OK; tables are factual data (period tables). `mod.cpp` differs between `main` and the branch we derived from (branch only) |
 | `src/vtx_engine.*`, `ym.cpp` | PatiSonic-original/trimmed from QL32 YM/VTX loaders ("bounded subset of the QL32 YM loader"); ST-Sound (MIT, A. Carré) is a QL32 reference only, no code | As above | OK |
-| `src/lh5.cpp` | Adapted from QL32-mod `lh5.cpp`. **No header or provenance**; structure (Huffman tables, constants Nc/Nt/Np/Threshold) mirrors the classic LHA/ar002 algorithm; QL32 notices do not mention Okumura/LHa | Unclear: QL32 says own implementation | Likely OK (own code, MIT); **Q1b-2: owner confirms it is an independent implementation and QL32 notices gain an LHA/ar002 reference line** |
-| `src/stc.cpp` | PatiSonic; ZXTune `soundtracker_compiled.cpp` as format reference (README) | zxtune LGPL-3.0, "reference, no code copied" claim | OK if truly no code copied (LGPL-3.0 is GPL-3-compatible anyway); Q1b-3: owner reconfirms |
+| `src/lh5.cpp` | Adapted from QL32-mod `lh5.cpp`. **No header or provenance**; structure (Huffman tables, constants Nc/Nt/Np/Threshold) mirrors the classic LHA/ar002 algorithm; QL32 notices do not mention Okumura/LHa | Unclear: QL32 notices never mention LHA/Okumura; original source/licence unconfirmed | **Open (Q1b-2)**; analysis and options in 10.0.2 |
+| `src/stc.cpp` | PatiSonic; ZXTune `soundtracker_compiled.cpp` as format reference (README) | zxtune LGPL-3.0; user: no copied source found, header credits ZXTune's format description/renderer as references | OK; **Q1b-3 resolved as reference-only**; keep attribution and wording "reference only" (LGPL-3.0 is GPL-3-compatible anyway) |
 | `src/playback.cpp`, `app.cpp`, `audio_output.*`, `recognizer.cpp`, `track_format.h`, `shuffle.h`, `pt3.h`, `sqt.h`, `mod.h`, `stc.h`, `playback.h` | PatiSonic (Omega / Patisoners) | MIT (`LICENSE`) | OK |
 | `app.cpp:1887` About string "Eikon, RDevSound and QL32 music engines \| MIT license" | PatiSonic | — | **Must be reworded** (Phase 0 item 5) |
 | `epoc/netbook.{def,pkg,rss}`, `recognizer.def` | PatiSonic; resource syntax per SDK | MIT | OK |
 | `tools/build*.sh`, `make-aif.py`, `make-icons.py` | PatiSonic scripts (FFmpeg, psion CLI are external, not shipped) | MIT | OK |
-| `assets/icons/*.png/*.bmp` | PatiSonic artwork; git author `zxosg`; generation by FFmpeg | No artwork licence stated; origin of source art not recorded | Q1b-4: owner confirms the art is original or states its licence; otherwise treat as unclear |
-| Psion/Symbian ER5 SDK headers, import libs, runtime (Eikon, RDevSound, libgcc/ER5 libs linked into `.app`) | Symbian/Psion proprietary, not in repo | Proprietary SDK terms | **Unresolved legal question Q1b-5**: GPL-3 "System Library" exception covers components distributed with the OS/compiler normally; ER5 runtime is on the device, but SDK-supplied static libs/headers linked into the binary need a check. Many GPL EPOC apps exist; risk is low but undocumented here |
+| `assets/icons/*.png/*.bmp` | PatiSonic artwork; git author `zxosg`; generation by FFmpeg | Made by the project owner (user statement) | **Resolved (Q1b-4)**: original artwork; covered by the PatiSonic licence |
+| Psion/Symbian ER5 SDK headers, import libs, runtime (Eikon, RDevSound, libgcc/ER5 libs linked into `.app`) | Symbian/Psion proprietary, not in repo | Proprietary SDK terms | **Open (Q1b-5)**: analysis in 10.0.3 (not legal advice) |
 | New: `third_party/z80cpp` | J. L. Sánchez / deesix / ZXMetalCircle | GPL-3.0-only (see 2.3) | OK, defines the combined licence |
 | GME, ZXAYEMUL spec, SingleStepTests (MIT), Fuse (GPL-2+), z80test, ZEXDOC/ZEXALL | Reference/test only, not shipped | — | Not part of the binary; keep out of `src/` and the SIS |
 | Music files | none in repo | QL32 notice: no redistributable samples | Do not bundle test `.ay` files unless licensed |
 
-**Result:** no piece with an incompatible licence found (no non-commercial, advertising-clause, GPL-2-only or
-copied-LGPL-incompatible code in the binary). Q1b is **narrowed**, not closed: the remaining items are
-Q1b-1 (QL32 has no LICENSE file, so the MIT grant is only the owner's statement), Q1b-2 (lh5 provenance),
-Q1b-3 (stc reference-only claim), Q1b-4 (icon artwork), Q1b-5 (SDK libs vs. GPL system-library exception).
-**Problem pieces:** `lh5.cpp` (no provenance), icons (unknown origin), and QL32's missing LICENSE file; the SDK
-question is the only one needing legal interpretation rather than owner confirmation. Also note QL32's notices
-file is only reachable on branch `codex/mod-playback`, so it must be copied into this repo.
+**Result:** no piece with an incompatible licence has been found (no non-commercial, advertising-clause, GPL-2-only or
+copied-code-with-incompatible-licence in the binary). Status of Q1b items:
+
+| Item | Status |
+|---|---|
+| Q1b-1 QL32 licence | **Resolved for QL32-owned code** (10.0.1) |
+| Q1b-2 `lh5.cpp` provenance | **Open**: unprovable from available evidence; options in 10.0.2 |
+| Q1b-3 `stc.cpp` | **Resolved**: reference only, keep attribution |
+| Q1b-4 icon artwork | **Resolved**: made by the owner |
+| Q1b-5 ER5 SDK objects/libs vs GPL | **Open**: needs SDK terms and an `edll.o` content check; analysis in 10.0.3 |
+
+The QL32 `THIRD_PARTY_NOTICES.md` is still only on branch `codex/mod-playback` and must be copied into this repo.
+
+#### 10.0.1 Q1b-1: QL32 licence (verified 2026-12-09 with `gh`, read-only)
+
+* `zxosg/ql32` `main` contains `LICENSE` (blob `10c0a4c8…`, "MIT License", "Copyright (c) 2026 QL/32 contributors"),
+  added by commit `134c20f` ("Add MIT license", author `omega`, 2026-12-09T19:05Z). GitHub now reports MIT.
+* **Caveat:** the files PatiSonic was adapted from live on branch `codex/mod-playback`, which has diverged from
+  `main` (2 ahead, 80 behind) and does **not** contain `LICENSE`. For `ay38912`, `lh5`, `pt3`, `pt3_tables`, `sqt`
+  the blobs on `main` are byte-identical to the branch; `mod.cpp` differs (branch-only version). Recommendation:
+  also commit/cherry-pick the `LICENSE` onto `codex/mod-playback` (or merge it) so that the exact derived revision
+  carries the licence, and record the QL32 commit ids PatiSonic adapted from in `THIRD_PARTY_NOTICES.md`.
+* Contributors: `gh api contributors` lists `zxosg` (354) and `jan-pal` (169). Local git authors: `omega`/`zxosg`
+  (same e-mail) and `jan-pal`. Commits touching `src/music` are only by `omega` and `zxosg` (20 commits, none by
+  `jan-pal`). `omega`, `zxosg` and the session user `jan-pal` appear to be the same person/owner, but this is an
+  inference from account names and e-mail addresses: **owner to confirm that all three identities are theirs, or
+  obtain explicit permission from any other contributor.** The LICENSE's "QL/32 contributors" holder line is
+  generic; consider naming the holder consistently with PatiSonic ("Omega / Patisoners").
+* Scope: the MIT grant covers QL32-owned code only. Code in QL32 that was itself adapted from third parties still
+  needs its own provenance (Q1b-2). The ST-Sound "MIT" mention in QL32 notices is a behavioural reference and grants
+  nothing for QL32 code.
+
+#### 10.0.2 Q1b-2: `lh5.cpp` provenance
+
+Evidence gathered (QL32-mod checkout, `git log`, code inspection):
+* Added in a single commit `add03ee` (zxosg, 2026-11-17, "Add session-owned resources and suspendable UI commands",
+  248 lines + header); later edited by `f5ec1b2`/`73b9c48` (omega; chunked dictionary, bounds) and `f413838`. No earlier
+  history exists, so it is not provable whether it was written there or adapted from older code. The file has no
+  header, author or licence comment; QL32 notices and docs never name LHA/Okumura/ar002; `docs/plans` mention only
+  `libayemu` (GPL-2.0) as an unused candidate.
+* Code: it implements the LH5 format (8 KiB window, Nc/Nt/Np constants, pt/c/p Huffman trees, special zero run).
+  Its structure differs from the classic Okumura `ar002`/LHa decoder: canonical Huffman decode with
+  `count/first/index` arrays and `std::vector`/`std::array` containers instead of the table-driven `make_table`,
+  `fillbuf`/`getbits` globals. This is some evidence it is not a literal copy. However, the comment "LHA inserts the
+  special zero run after the entry at i_special - 1. The reference decoder tests the cursor after incrementing it"
+  shows it was written with a reference decoder in view (`i_special` is the LHa `read_pt_len` variable name), so
+  derivation of logic cannot be excluded. The file format itself is not copyrightable; only expression is.
+* Conclusion: **no evidence of a licence problem, but provenance cannot be proven.**
+
+Options (decide in Phase 0; ranked by cost):
+1. **Owner attestation + conformance evidence** (cheapest): the owner states in `THIRD_PARTY_NOTICES.md` who wrote
+   it and from which format description; add a differential test against a known-good LH5 decoder on real
+   `.vtx`/`.ym` fixtures (dev-time only, tool not shipped). Accept residual risk.
+2. **Clean-room rewrite**: a person who has not copied from any decoder implements LH5 from the written format
+   description only, documented in `PORTING.md`; keep the existing decoder as the test oracle (outputs compared,
+   not code reused).
+3. **Replace with a known-licensed decoder**: vendor a permissively licensed LH5 decoder (candidates to verify
+   before adoption: libarchive's LHA reader (BSD-2-Clause) and the LZH decoder inside ST-Sound (MIT)) behind the
+   existing `lh5.h` interface; it must still pass GCC 3.0 and the no-allocation-in-render constraint, so a port is
+   needed. Do **not** use `libayemu` (GPL-2.0-only; incompatible with GPL-3.0).
+4. **Drop LHA-wrapped input** from the GPL binary (loses packed `.ym`/`.vtx`): last resort.
+Recommendation: option 1 now (so Phase 0 can close), option 2 or 3 if the owner cannot attest authorship.
+
+#### 10.0.3 Q1b-5: ER5 SDK objects and GPL-3.0 (not legal advice)
+
+What is linked (from `tools/build-remote.sh` lines 22–31 and the psion `.psioncfg`): `{lib}/edll.o` (explicit object
+file) plus import libraries `eikon.lib, apparc.lib, cone.lib, ws32.lib, gdi.lib, fbscli.lib, efsrv.lib, euser.lib`
+(recogniser: `edll.o`, `apparc.lib`, `euser.lib`), all from the proprietary Psion/Symbian ER5 SDK on the remote
+build host, linked with `arm-epoc-pe-ld --dll -e _E32Dll`. SDK headers are also compiled in (`-I $include`).
+The SIS (`netbook.pkg`) ships only PatiSonic's own `.app/.rsc/.aif/.rdl`; **no SDK DLLs are redistributed** (the real
+EPOC DLLs are in the device ROM). Nothing in the repo or the psion-toolchain docs states the SDK's redistribution terms
+(the toolchain README only says "do not commit proprietary SDK files").
+
+Analysis:
+1. *Does GPL apply, and which version?* Yes once `third_party/z80cpp` (GPL-3.0-only, no "or later") is linked into
+   the same executable: the combined `.app` is a covered work under **GPLv3** (not v2, not "or later"). PatiSonic's own
+   files stay MIT as files.
+2. *What SDK code ends up in the binary?* Import libraries normally contribute only import thunks/ordinal tables; the
+   code lives in the ROM DLLs. `edll.o` is the standard DLL entry stub (`_E32Dll` glue, static-init/exports
+   handling) and is real object code copied into every EPOC DLL; headers contribute inline functions and constants.
+   **Not yet verified by inspection** (needs `nm`/`objdump`/`size` of `edll.o` and the libs on the remote SDK; allowed
+   as a non-device task): list the sections and symbols they add to `netbook.app`.
+3. *GPLv3 section 1 "System Libraries".* The exception covers anything other than the work itself that (a) is
+   included in the normal packaging of a Major Component (OS kernel/window system, the compiler used, or an
+   interpreter) but is not part of it, and (b) serves only to enable use of the work with that component or implements
+   a Standard Interface with a publicly available source implementation. Section 6 then lets Corresponding Source omit
+   System Libraries and generally available tools used unchanged. `edll.o`/import libs plausibly count as part of the
+   compiler/OS packaging, but the argument is not certain: they are not a "Standard Interface" with public source, and
+   the "Major Component" reading is untested for a vendor SDK. **The System Libraries provisions do not grant any
+   right to redistribute proprietary SDK material; they only say how GPL's source obligations treat it.**
+4. *Practical position.* Because the SIS does not redistribute SDK files, the main exposure is (i) small SDK object code
+   (`edll.o`) statically merged into the binary, and (ii) whether the SDK licence permits distributing binaries that
+   contain it. GPL itself is enforced by the GPL copyright holders (e.g. Sánchez for the Z80 core); the SDK
+   owner's terms are a separate question. Many EPOC GPL applications exist, but that is precedent, not permission.
+5. *Mitigations if the check fails:* document the SDK as an external build prerequisite (not shipped, not part of
+   Corresponding Source); add a GPLv3 section 7 additional permission for linking with the ER5 SDK/runtime to PatiSonic's
+   **own** code (it cannot be granted for the Z80 core's code without the author); locate the original SDK
+   licence text (Psion SDK download terms) and record it; if `edll.o` content is non-trivial and its terms forbid
+   redistribution of derived binaries, replace it with a self-written `_E32Dll` entry stub (a known pattern; needs a
+   design check).
+Status: **open until `edll.o` is inspected and the SDK terms are found**; they gate the first *distributed* binary
+containing the core, not development work.
 
 ### 10.1 Phase 0 licensing work items (Q1 = option A)
 
@@ -601,18 +696,18 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
    GPL-3.0 and the source URL.
 6. **Version wording:** the core is treated as GPL-3.0-only ("GPL 3" headers, no "or later"); do not write
    "GPL-3.0-or-later" anywhere. Never remove upstream headers.
-7. **Q1b review (audit in 10.0; remaining items Q1b-1..5):** audit `ay38912.cpp` and other QL32-derived or bundled sources (and their notices in QL32's
+7. **Q1b review (audit in 10.0; Q1b-1/3/4 resolved, remaining Q1b-2 lh5 provenance and Q1b-5 SDK terms/`edll.o` inspection):** audit `ay38912.cpp` and other QL32-derived or bundled sources (and their notices in QL32's
    `THIRD_PARTY_NOTICES.md`, currently only linked from a branch) for GPL-3.0 compatibility; record results in
-   the notices file. Any incompatible item blocks release of a binary containing the core.
+   the notices file. Q1b-2 and Q1b-5 must be closed (or the lh5 option chosen) before the first distributed binary that contains the core; they do not block development work.
    Wording needed (drafts for Phase 0):
    * `LICENSE`: keep MIT text and append: "Exception to scope: `third_party/z80cpp/` is GPL-3.0-only (see its `COPYING`).
      Binary distributions that include it are licensed under GPL-3.0."
+   * QL32 `LICENSE` is already on `zxosg/ql32` `main` (commit `134c20f`); cherry-pick it onto `codex/mod-playback`.
    * `THIRD_PARTY_NOTICES.md` (copied/adapted from QL32 `codex/mod-playback` plus: z80cpp copyright chain, GME and
      ZXAYEMUL as references, LHA/ar002 line if confirmed, zxtune/ST-Sound/OpenMPT/Bulba reference notes, ER5 SDK note).
    * README Credits: replace "MIT license" claims with "Sources MIT; binaries containing the Z80 core are GPL-3.0;
      corresponding source: <repo URL>@<tag>" and keep the QL32 link but also bundle the notices locally.
    * About dialog/SIS text: "GPLv3 binary; source: <URL>. Eikon/RDevSound from the ER5 SDK."
-   * QL32 repo (outside this task): add `LICENSE` (MIT) so the grant is explicit.
 8. **Test/reference data:** Fuse vectors (GPL-2+) and GME (LGPL-2.1) stay out of shipped binaries; GPL-2-only
    material must not be combined into the binary.
 
@@ -623,7 +718,7 @@ No relicence request is sent. Planned, to be done in Phase 0/1 (none done in thi
 | # | Question | Needed by | Default if unanswered |
 |---|---|---|---|
 | Q1 | ~~Accept GPL-3.0 (A), relicence (B) or switch core (C)?~~ **RESOLVED: A** (owner: "I keep it open source forever. No issue with that. A"). B dropped | — | A |
-| Q1b | **Narrowed** (audit in 10.0, nothing incompatible found). Remaining: Q1b-1 add MIT LICENSE to QL32; Q1b-2 `lh5.cpp` provenance; Q1b-3 `stc.cpp` no-copy reconfirmation; Q1b-4 icon art origin; Q1b-5 SDK libs vs GPL system-library exception | Phase 0 | Owner confirmations; copy QL32 notices into repo |
+| Q1b | **Narrowed** (audit 10.0). Resolved: Q1b-1 (QL32 `main` has MIT LICENSE, `134c20f`), Q1b-3, Q1b-4. Open: Q1b-2 `lh5.cpp` provenance (options in 10.0.2); Q1b-5 ER5 SDK/`edll.o` vs GPLv3 (10.0.3, not legal advice) | Phase 0 | lh5 option 1 then 2/3; inspect `edll.o`, find SDK terms |
 | Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
 | Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
 | Q4 | Model the beeper (port 0xFE bit 4) as a mixed fourth voice? Requires a beeper edge→sample path outside `Ay38912` | Phase 4 | No (silent) |
