@@ -1,0 +1,608 @@
+# ZXAYEMUL (.AY) support and the shared EPOC32 Z80 core — architecture and plan
+
+Status: **PLAN ONLY — for review. No source, build or packaging files are changed by this document.**
+Scope: introduce `.ay` playback in PatiSonic on top of a reusable, hardware-independent Z80 CPU library that a
+future full ZX Spectrum emulator for EPOC32 R5 can share.
+
+Evidence in this document is tagged **[measured]** (observed during this analysis), **[read]** (from source/docs
+inspected) or **[estimate]** (not measured; must be confirmed by the benchmarks in section 9).
+
+---------------------------------------------------------------------------------------------------------------
+
+## 0. Executive summary and decision gates
+
+1. **Licensing is the blocking issue.** The preferred baseline (z80cpp, vendored in ZXMetalCircle) is **GPL-3.0**.
+   PatiSonic is **MIT**. A PatiSonic binary/SIS that contains the core can only be distributed under GPL-3.0 terms.
+   A human decision is required *before Phase 1* (section 2.3, Q1).
+2. **The core is portable to GCC 3.0 with a small, mechanical, behaviour-neutral port.** A mechanically ported
+   `z80.cpp` was compiled with the real ER5 compiler through `psion build` using the production flags
+   (`-O2 -march=armv4t -mapcs-32 -mshort-load-bytes -msoft-float -fno-builtin -fcheck-new -fvtable-thunks -Wall`):
+   it builds with no errors and no warnings in ~2 s, producing an 80,550-byte object **[measured]**. It contains
+   no division, no floating point and no static/global writable data **[read]**.
+3. **One silent hazard**: the stock `z80.h` selects *big-endian* register-pair layout when built with GCC 3.0,
+   because `__BYTE_ORDER__`/`__ORDER_BIG_ENDIAN__` are undefined there and `#if 0 == 0` is true **[measured]**.
+   This compiles cleanly and then corrupts every register pair at run time. The port must force little-endian
+   explicitly and a compile-time self-check must exist (section 3).
+4. **AY playback needs no change to the AY synthesis algorithm.** The AY VM produces a per-sample register image
+   from timestamped port writes and feeds the existing `Ay38912` + `AudioOutput` pipeline through the same
+   `bool next(Sample&)` contract all current players use (section 5, 6).
+5. Work is split into 8 phases, each with independent acceptance criteria (section 10). Phases 0–2 are
+   host-only; the first EPOC32 artefact appears in Phase 3.
+
+Decision gates (nothing in Phase 1+ starts before these are answered): **Q1 license**, **Q2 upstream baseline
+provenance**, **Q3 multi-song UX** (section 11).
+
+---------------------------------------------------------------------------------------------------------------
+
+## 1. Inspection of the PatiSonic repository
+
+### 1.1 Layout and build **[read]**
+
+* Sources are flat in `src/`; `epoc/` holds `netbook.rss/.pkg/.def`, `recognizer.def`. `tools/build.sh` tars
+  `src epoc assets/icons tools/make-aif.py` and pipes them to `tools/build-remote.sh` on the ER5 SDK host;
+  `build-remote.sh` copies `epoc/*`, icons and `make-aif.py` into `src/`, `cd src`, then compiles a hard-coded
+  unit list (`ay38912 lh5 vtx_engine ym pt3 pt3_tables mod sqt stc audio_output playback app recognizer`) one
+  `.cpp` at a time with:
+  `arm-epoc-pe-g++ -c -nostdinc -I $EPOCROOT/epoc32/include -march=armv4t -mapcs-32 -mshort-load-bytes
+  -msoft-float -O2 -fno-builtin -fcheck-new -fvtable-thunks -D__SYMBIAN32__ -D__PSISOFT32__ -D__GCC32__
+  -D__EPOC32__ -D__MARM__ -D__DLL__ -DNDEBUG`, and links the app by an explicit object list.
+* The same build is mirrored by `psion build --config <cfg> --project-dir .` using
+  `/home/omega/Github/psion-toolchain/examples/patisonic/.psioncfg` (`units`, `cxxflags`, `targets[].link`,
+  `stage`, `inputs`). `psion doctor` reports SDK, compiler, Wine, PLP, MCP and SSH as operational **[measured]**.
+  The toolchain's `verification-status.md` records a live PatiSonic build and on-device playback of all existing
+  formats (user-verified, 2026-12-09).
+* Consequence: **adding a translation unit requires edits in three places** — `build-remote.sh` (unit list *and*
+  link list), `tools/build.sh` tar inputs if a new directory is added, and the psion `.psioncfg` (kept in the
+  separate toolchain repo, which this task must not modify; the config change must be handed to its owner or
+  kept as a project-local copy, see Q8).
+* `-nostdinc` with only `epoc32/include`: **`<stdint.h>`, `<cstdint>` and the whole C++ standard library are
+  absent** **[measured]** (`stdint.h: No such file or directory`). Files are compiled as `__DLL__` (the app is a
+  `.app` DLL): no writable static data, no global constructors, no exceptions — the existing code already
+  respects this and the Z80 design must too.
+
+### 1.2 Audio architecture **[read]**
+
+```
+file bytes ─► format parser/player ──► bool next(Sample&)  (one sample @ state.Rate(): 16000 or 8000 Hz)
+                                         │ (ReadSample<Player> adapter)
+                                         ▼
+                              AudioOutput::next(Byte& alaw, gain)
+                       (optional Q15 halfband FIR, 2:1 → 8 kHz; ramped gain; soft limiter; A-law encode)
+                                         ▼
+                 PlayTrack(): 50 ms chunks (KAlawSamplesPerSecond/20) → RDevSound::PlayAlawData
+```
+
+* `TPlayback` (playback.h) is the thread state; `PlaybackThread` picks a player by
+  `players[format]` — **an array indexed by the `TTrackFormat` enum value** (`track_format.h`), so a new
+  enumerator must be inserted before `EUnsupported` *and* in the same position in the array.
+* The playback thread is created with 32 KB stack, 16 KB minimum heap and
+  `maximum heap = inputLimit + decodeLimit + overhead` (`app.cpp`, ~line 1231). All players are pull-based
+  and allocate before `PlayTrack`; nothing allocates in the render loop (PatiSonic logs min free heap per
+  30 s).
+* AY synthesis: `Ay38912` (`vtx_engine.h`, `ay38912.cpp`; adapted from QL32-mod, behavioural cross-check against
+  zxtune, no code copied) renders at **4× oversampling with box filter**, integer/fixed-point phase accumulators
+  (`divideWide` replaces libgcc division), 16-entry DAC table, AC-coupling DC removal. Default AY clock 1,773,400 Hz.
+  Its input interface is `writeRegisters(const Byte regs[14], bool forceEnvelopeRestart)` plus
+  `renderSample()`; per-voice level readout via `channelLevel(v)` feeds the UI meters.
+* Existing register-frame players (`VtxPlayer`, used for VTX/YM; PT3/SQT/STC have their own players) show the
+  integration pattern: update the register image, then call `renderSample()` once per output sample.
+  R13 convention in `VtxPlayer`: `0xFF` means "not written this frame"; `forceEnvelopeRestart` models
+  "every R13 write restarts the envelope".
+* Format dispatch is centralised in `track_format.h` (`TrackFormat()` by suffix); `recognizer.cpp` and the
+  browser/playlist code in `app.cpp` all call it, so a single new suffix check is enough for recognition and
+  file browsing. Remaining hard-coded places: the status text "Choose a VTX, PT3, YM, MOD, SQT or STC file."
+  (`app.cpp:967`), the `case EStc: format.Copy(...)` label table (`app.cpp:~771`), `playback.cpp`
+  (`players[]`, input size limit `MaxVtxFile` = 256 KB), `README.md`, and the file-type registration in
+  `epoc/netbook.rss`/`netbook.pkg` (to be checked at Phase 5; no `.stc`/`.sqt` strings were found in `epoc/`, so
+  recognition appears to be code-driven only).
+
+### 1.3 Licence of PatiSonic **[read]**
+
+`LICENSE`: MIT, "Copyright (c) 2026 Omega / Patisoners". Existing third-party notice policy: README links
+the QL32 third-party notices and `ay38912.cpp` states that zxtune (LGPL-3.0) was a behaviour reference only.
+The same "behaviour reference only, no code copied" rule is applied below to Game Music Emu (LGPL-2.1).
+
+---------------------------------------------------------------------------------------------------------------
+
+## 2. Inspection of z80cpp (ZXMetalCircle vendored copy), upstream, licensing
+
+### 2.1 What exists **[read]**
+
+| Item | Finding |
+|---|---|
+| Vendored location | `ZXMetalCircle/third_party/z80cpp/{z80.cpp (5467 lines), z80.h (523), z80operations.h (47), README.md}`; ZXMetalCircle commit inspected: `bff37d3074d952877436d333e6b8f679b228442e` ("Versión 1.13") |
+| Origin | `jsanchezv/z80cpp` (C++ port by "dddddd / deesix" of José Luis Sánchez's Java `Z80Core`, commit `c4f267e…`, header says "GPL 3", v1.0.0 13/02/2017). Upstream `jsanchezv/z80cpp` inspected at `2b276f0e471fa5b7f57926dc3aa3683a7f05adf5` (2024-02-07) |
+| Features | Full documented + undocumented instruction set, flags bits 3/5, MEMPTR/WZ, Q-register behaviour for SCF/CCF, strict M-cycle ordering of bus calls, timing fully externalised into bus callbacks |
+| ZXMetalCircle's own changes vs upstream HEAD (full diff reviewed) | (a) `Z80operations::execDone()` is always present and non-pure (upstream guards it with `WITH_EXEC_DONE` and makes it pure); (b) two added `lastFlagQ = false;` lines (z80.cpp lines ~2255 and ~2451: the Q flag after DD/FD-prefixed ops, "a fix by its author" per ZXMetalCircle README). No other code differences. (b) is **not** in upstream HEAD |
+| Dependencies | `<cstdint>` only. No Circle, no Raspberry Pi code; the Circle-related `third_party/compat/cstdint` shim is ZXMetalCircle's, not part of the core |
+| State | All lookup tables (4 × 256 B flag tables) are **instance members**, built by the constructor; there are no statics, no heap use, no I/O |
+| Hot-path style | `Z80::execute()` = one instruction (or one prefix byte) per call; returns nothing; the clock lives entirely in the bus object |
+| Host correctness **[measured]** | Upstream's own example (`example/z80sim.cpp`, CP/M shim) built with g++ 15 `-O2 -std=c++14` ran `zexall.bin` to completion: 46,734,977,231 T-states emulated in 72.5 s (≈ 645 MT/s on this host); the tail of the log (last ~40 tests) is all `OK`. The full log was not archived; Phase 2 re-runs and archives it |
+
+### 2.2 Upstream differences summary
+
+The full diff of the vendored files against upstream HEAD shows only the three differences listed above, i.e. the
+vendored copy already contains upstream's later INxR/OUTxR WZ fixes (`4c9d797`, `33f946e`) and adds the Q fix.
+Recommendation: **take the vendored ZXMetalCircle copy at the recorded commit** as the baseline (it is the one the
+architecture decision names and is a strict superset of upstream HEAD in fixes). Record all three commit ids
+(ZXMetalCircle `bff37d3…`, upstream `2b276f0…`, Z80Core `c4f267e…`) in `UPSTREAM.md` (section 3.3).
+
+### 2.3 Licensing analysis (blocking)
+
+| Component | Licence | Note |
+|---|---|---|
+| ZXMetalCircle | GPL-3.0 (`LICENSE`; README: v3 required because Circle and z80cpp are GPL-3) | Only the CPU files would be extracted; the rest is not needed |
+| z80cpp / Z80Core | GPL-3.0 per file headers ("GPL 3"); `Z80Core/LICENSE.md` = GPLv3, © 2008–2015 José Luis Sánchez | **`jsanchezv/z80cpp` contains no `LICENSE` file** and GitHub reports no SPDX licence **[measured]**; the grant exists only in the file headers and in the Z80Core repository. It does not say "or later" — treat as **GPL-3.0-only** |
+| PatiSonic | MIT | |
+| Game Music Emu (reference only) | LGPL-2.1 | `Ay_Emu.cpp`/`Ay_Cpu.cpp` headers; **no code copied**; behaviours documented from reading |
+| ZXAYEMUL format spec | facts about a file format | No code; cite spec/author in docs |
+
+Consequences:
+
+* MIT code can be combined with GPL-3.0 code, but the **combined work that is distributed (the SIS/`.app`)
+  must be licensed and offered under GPL-3.0** (source offer, notices, no further restrictions). PatiSonic's
+  existing MIT source files remain MIT as files, but the product stops being "MIT-only".
+* That also forces every other third-party item in the binary to be GPL-3-compatible; the QL32-derived AY code and
+  its notices must be re-reviewed (Q1b).
+* The CPU library must sit in its **own directory with its own licence file and per-file headers**, never
+  interleaved with MIT files, so that the licence boundary is auditable and the future Spectrum emulator can reuse it.
+* Constraint check — "Preserve upstream license information": all original headers, the GPL text, and
+  provenance (commit ids, authorship chain Sánchez → deesix → ZXMetalCircle) are kept; our modifications are
+  documented in-file and in `PORTING.md`.
+
+Options for Q1 (pick one before Phase 1):
+
+| | Option | Effect | Cost/risk |
+|---|---|---|---|
+| A | Accept GPL-3.0 for the distributed binary; keep PatiSonic sources MIT; ship `COPYING` + notices; add "binary is GPL-3.0" to README and SIS notice | Fastest; matches ZXMetalCircle/Circle ecosystem and the planned Spectrum emulator | Distribution obligations (source offer for each release); loses "MIT product" status; recipients get GPL rights |
+| B | Ask José Luis Sánchez (jspeccy@gmail.com per upstream README) for a permissive/LGPL licence or dual-licence grant for the C++ port (and the Java original) | Keeps MIT | Needs a reply; may be refused; deesix's port needs the same consent chain; also requires ZXMetalCircle's own Q fix to be clean (it is by the original author per README) |
+| C | Choose a permissively-licensed core instead (e.g. floooh/chips `z80.h` zlib, superzazu/z80 MIT) | Keeps MIT | **Contradicts the stated architecture decision** and needs a fresh compat/timing/GCC 3.0 evaluation (C99/C11 single-header cores are likely not GCC 3.0-clean either); listed only as a fallback if A and B are both unacceptable |
+
+Recommendation: **A as the default plan**, start B in parallel (it is cheap and would remove the constraint
+for later phases). Everything below is written so the core can be swapped without touching the VM (the bus
+interface is the stable contract).
+
+---------------------------------------------------------------------------------------------------------------
+
+## 3. GCC 3.0 incompatibilities and the port
+
+### 3.1 Method **[measured]**
+
+Remote compile probes through the toolchain (temporary files under `/tmp`, nothing committed; the device was not
+used):
+* 28 single-feature probes via `psion sdk compile --file` (flags: production flags minus `-fno-builtin`, with
+  `__EXE__` instead of `__DLL__` — irrelevant for these constructs);
+* the whole ported core via `psion build` with a throw-away `.psioncfg` using the exact PatiSonic `cxxflags`
+  plus `-Wall`. (`psion sdk compile` cannot be used for a 150 KB file: it passes the source through the SSH
+  command line and fails with "Argument list too long".)
+* Only compilation was probed. **Linking and run-time behaviour on ARM are not yet verified** (undefined libgcc
+  symbols such as `__divsi3`/`__modsi3` cannot occur because the source has no `/` or `%`; this is confirmed
+  by grep, and by a link in Phase 3).
+
+### 3.2 Incompatibilities found
+
+| # | Construct in the core | GCC 3.0 result **[measured]** | Port |
+|---|---|---|---|
+| 1 | `#include <cstdint>` / `<stdint.h>` | `No such file or directory` | New `z80_types.h` with `typedef unsigned char uint8_t; …` (names kept so core bodies are untouched) |
+| 2 | `__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__` in the register-pair union | Both macros undefined → `0 == 0` → **big-endian layout silently selected** | Remove the `#if`; define `Z80_LITTLE_ENDIAN` in `z80_types.h`; add a runtime constructor self-check (`RegisterPair p; p.word=0x1234; assert lo==0x34`) in the test suite and a one-shot check in the AY VM init |
+| 3 | `= default` on constructor/destructor (`Z80operations`, `Z80::~Z80`) | `parse error before '='` | Empty bodies `{}` |
+| 4 | `auto` type deduction (`auto res = static_cast<int16_t>…`, `auto offset = static_cast<int8_t>…`, 6 sites) | error (`ISO C++ forbids …`) | Explicit `int16_t` / `int8_t` |
+| 5 | Scoped enumerator access `IntMode::IM1` (C++11 style; enum is unscoped) | error (`'Z::IntMode' is not an …`) | Use bare `IM1`/`IM2` inside the class; `Z80::IM1` outside |
+| 6 | Non-static data member initialisers (`bool halted = false;`, `uint8_t prefixOpcode = {0x00};`, `IntMode modeINT = IntMode::IM0;`, `uint8_t sz53n_addTable[256] = {};` …) | `ISO C++ forbids initialization of member`, "making 'x' static" — **error**, and would also make the 1 KB tables static (illegal in a DLL) | Remove the initialisers; initialise in the constructor (the tables are fully overwritten there; zero the others explicitly) |
+| 7 | UTF-8 (Spanish) comments | Compiles fine | Keep (or translate to ASCII at the owner's discretion); no action |
+| 8 | `const static uint8_t X = …;` in-class constants | Compiles | Keep; **ODR risk**: never bind to a reference/`const&` — checked at link time in Phase 3 (a stray `memcpy`-like template or `Max()` taking a reference would need an out-of-class definition) |
+| 9 | `inline` private members defined in `.cpp` | Compiles | Keep (single TU) |
+| 10 | `explicit`, pure/virtual dtor, references to members | Compile | Keep |
+| 11 | Non-core C++11 (not present in the core but plausible in new code): `override`, `final`, `nullptr`, `enum class`, `static_assert`, in-class `{}` init, `<cstdint>`, `std::` anything | All rejected **[measured]** (`override`/`enum class`: parse error; `nullptr` undeclared; `static_assert`: ISO C++ forbids) | **Coding rule for all new files**: C++98 subset only; compile-time asserts via `typedef char assert_x[(cond)?1:-1];` |
+| 12 | `WITH_BREAKPOINT_SUPPORT` blocks | Not compiled (macro undefined) | Keep disabled; `breakpoint()` stays out of the interface |
+| 13 | EPOC DLL restrictions (writable statics, global constructors, exceptions, RTTI/STL) | n/a — design rule | Core has none; VM/tests must not use them (`new` with `-fcheck-new` is fine but allocation happens only before playback) |
+
+Verified-OK constructs (compile cleanly) include: `unsigned long long`, 8/16/32-bit `typedef`s, anonymous-struct
+unions with named members (the `RegisterPair` layout), references to bytes in `inline` helper arguments, templates
+of the `fillArray` kind, virtual pure bus interface with `-fvtable-thunks`, `new` with `-fcheck-new`, plain
+integer `/` and `%` (these *compile*, but pull in libgcc helpers at link; avoid on the Z80 path). Code generation
+for the 5,500-line `decodeOpcode` family at `-O2`: **[measured]** ~2.3 s compile, no `-Wall` diagnostics, 80,550 B object.
+
+### 3.3 Port policy (keeps upstream mergeable)
+
+* `third_party/z80cpp/` (or `lib/z80/`, see 4.1) holds: pristine upstream copies under `upstream/` (read-only,
+  with the original headers), `UPSTREAM.md` (repo URLs, commit ids `bff37d3…` / `2b276f0…`, retrieval date,
+  author chain, licence statement), `COPYING` (GPL-3.0 text), and the **ported** `z80.cpp/z80.h/z80operations.h/z80_types.h`.
+* The port is **generated** from `upstream/` by a small script (`tools/port-z80cpp.py`, Python 3, runs on the
+  developer host only) that performs exactly the transformations in 3.2 (#1–#6) and fails loudly if any pattern no
+  longer matches. Rationale: reviewable, repeatable, and re-runnable when upstream fixes land. A `PORTING.md`
+  lists every transformation. (The throw-away port used for the measurements above was produced exactly this way
+  with ~15 string replacements.)
+* No algorithmic change is made in the port. The functional equivalence gate is Phase 2: ZEXDOC/ZEXALL and the
+  trace tests must give identical results for the **ported** file built with a modern host compiler (C++98 mode)
+  and for the pristine upstream.
+
+---------------------------------------------------------------------------------------------------------------
+
+## 4. Minimal portable CPU library and bus interface
+
+### 4.1 Layout
+
+```
+third_party/z80cpp/        (GPL-3.0 boundary; no PatiSonic or Spectrum includes)
+  COPYING  UPSTREAM.md  PORTING.md
+  upstream/{z80.cpp,z80.h,z80operations.h}      pristine
+  z80_types.h  z80operations.h  z80.h  z80.cpp  ported, C++98, GCC 3.0
+src/ay_*.{h,cpp}           (PatiSonic-specific; MIT; depends on third_party/z80cpp only through z80operations.h)
+tests/z80/ ...             host-only harnesses (never packaged)
+```
+
+Because `build-remote.sh` compiles flat files from `src/`, the library is **staged** into `src/` at build time
+(the `.psioncfg` already supports `stage` globs; `build-remote.sh` gets one extra `cp third_party/z80cpp/*.{h,cpp} src/`
+line, plus unit names `z80` and the AY units in both lists). Unit-name collisions: nothing named `z80` exists
+today. The library itself is never edited inside `src/`.
+
+### 4.2 What the library contains / excludes
+
+Included: `Z80` class (registers, flags, MEMPTR, Q, IFF1/2, IM, HALT, NMI line, `reset`, `execute`, all
+getters/setters — these are what makes snapshot loading for the future Spectrum emulator possible), `RegisterPair`,
+and `Z80operations`. Excluded: breakpoints, exec-done notifications for ZX81 (keep the empty virtual `execDone()`
+because ZXMetalCircle's tree uses it; it costs one vtable slot), anything about ULA, contention tables, tape, paging,
+screen, sound. `Z80`'s only dependency is the abstract `Z80operations` (verified: the core `#include`s nothing else).
+
+### 4.3 Bus interface (unchanged from upstream so future upstream fixes merge cleanly)
+
+```cpp
+class Z80operations {
+public:
+    Z80operations() {}  virtual ~Z80operations() {}
+    virtual uint8_t  fetchOpcode(uint16_t addr) = 0;      // M1 cycle
+    virtual uint8_t  peek8(uint16_t addr) = 0;            // memory read cycle
+    virtual void     poke8(uint16_t addr, uint8_t v) = 0; // memory write cycle
+    virtual uint16_t peek16(uint16_t addr) = 0;           // lo then hi (two peek8-equivalents)
+    virtual void     poke16(uint16_t addr, RegisterPair w) = 0; // lo then hi
+    virtual uint8_t  inPort(uint16_t port) = 0;
+    virtual void     outPort(uint16_t port, uint8_t v) = 0;
+    virtual void     addressOnBus(uint16_t addr, int32_t tstates) = 0; // internal/contention-capable idle cycles
+    virtual void     interruptHandlingTime(int32_t tstates) = 0;
+    virtual bool     isActiveINT() = 0;
+    virtual void     execDone() {}
+};
+```
+
+Open question (Q9): virtual-call overhead on SA-1100 (≈ 3–4 virtual calls per instruction). The plan keeps the
+virtual interface for Phases 1–4 and decides on a template/`final`-class devirtualisation only if the Phase 4
+benchmark misses its budget (no ARM assembly in any case).
+
+### 4.4 Timing, interrupt and memory-access contract
+
+The CPU holds **no clock**; T-states are accumulated by the bus object. To preserve exact T-state accuracy the
+contract below is normative for every bus implementation (AY VM, future Spectrum bus) and is tested in Phase 2.
+
+| Callback | T-states the bus must add | Notes |
+|---|---|---|
+| `fetchOpcode` | 4 (M1 incl. refresh) | Called once per executed opcode byte, including each prefix byte (DD/FD/ED/CB). While HALTed, every `execute()` call fetches (4 T) again |
+| `peek8` / `poke8` | 3 | Each is one memory cycle. `peek16`/`poke16` = two cycles, **low byte first** |
+| `inPort` / `outPort` | 4 | I/O cycle incl. one wait state. (The upstream example uses 3/4 — a simplification; the contract here is 4/4 so that `IN A,(n)` = 11 T and `OUT (n),A` = 11 T) |
+| `addressOnBus(addr, n)` | `n` | Internal/idle cycles the core declares (e.g. 5 for LDIR repeat, 2 for `LD SP,HL`…). The address allows a Spectrum bus to apply contention; the AY bus ignores it |
+| `interruptHandlingTime(n)` | `n` (7) | Added **before** the PC push (2 × `poke8` = +6) and, in IM 2, the vector `peek16` (+6): IM 0/1 acknowledge = 13 T, IM 2 = 19 T, matching hardware |
+
+Execution/interrupt rules (read from `Z80::execute`/`interrupt`):
+* `execute()` runs **one instruction** (a prefix byte is a separate call; interrupts are *never* sampled between a
+  prefix and its opcode; `EI` delays acceptance by one instruction; `LDIR`-class repeats re-enter as separate
+  instructions of 21 T / final 16 T).
+* After each instruction, NMI is checked first, then `ffIFF1 && !pendingEI && isActiveINT()` **at the instruction
+  boundary**. `isActiveINT()` is a *level*; the bus must make it return true for a window that is at least one
+  maximum instruction long (23 T) so no boundary can skip it. The Spectrum window is 32 T (48K) / 36 T (128K); the
+  AY VM uses the Spectrum value of 32 T. This is the T-state-accurate behaviour (an interrupt arriving while
+  interrupts are disabled is lost, as on hardware; also GME).
+* HALT: PC points after the HALT, `halted` makes each `execute()` re-fetch and burn 4 T until an interrupt is
+  accepted (which clears `halted`). Fast-forwarding an idle HALT is allowed in the AY VM **only** if the bus advances
+  the clock by `k × 4`, increments R by `k` via `setRegR((getRegR()+k)&0x7f | r7)` (public accessors exist), and
+  never skips past the INT window start. This needs no core change.
+* Memory contract: addresses are `uint16_t` and wrap naturally; the VM must not rely on out-of-range memory
+  (GME's mirrored 0x80-byte tail beyond 64 KB is unnecessary when addresses are 16 bits — code wrapping from 0xFFFF
+  to 0x0000 reads the stub at 0x0000 exactly as GME's mirror emulates).
+* No floating point or division in the core (confirmed by grep: no `/`, `%`, `float`, `double`). The VM's
+  clock arithmetic uses Q16 fixed point; the one division-like computation happens in init using the existing
+  `divideWide`.
+* No allocation: the core allocates nothing; the VM allocates its 64 KB image + event ring once, before `PlayTrack`.
+
+### 4.5 Timestamped I/O events (the shared mechanism)
+
+The bus owns `uint32_t clock` (T-states since reset, wraps harmlessly; differences are what matter). `outPort(port,v)`
+records an **I/O event timestamp = clock at entry of `outPort`** (start of the 4 T cycle), written into a fixed-size
+ring `{uint32 t; uint16 port; uint8 value}` consumed by the machine layer. Rationale: deterministic, matches how
+a Spectrum ULA bus decides contention (cycle start), and is independent of the later sample-quantisation choice.
+`inPort` is stamped identically (needed by a future tape/EAR model, unused by AY).
+
+---------------------------------------------------------------------------------------------------------------
+
+## 5. AY virtual machine (ZXAYEMUL, 64 KB, timestamped I/O)
+
+References: ZXAYEMUL format description (header `ZXAYEMUL`, big-endian, self-relative signed 16-bit pointers) and
+Game Music Emu's `Ay_Emu.cpp` for run-time behaviour (**read-only reference, LGPL-2.1, no code copied**).
+
+### 5.1 File parsing (`ay_file.{h,cpp}`, no allocation, bounds-checked)
+
+Header (0x14 bytes): `"ZXAYEMUL"`, `fileVersion`, `playerVersion`, 2 unused, `author` ptr, `misc` ptr,
+`numSongs-1`, `firstSong`, `songs` ptr. All offsets are **signed 16-bit, big-endian, relative to the position of the
+field itself**; reject zero offsets and anything that resolves outside the buffer. Per-song entry (4 bytes): name
+ptr, data ptr. Song data: `channelMap[4]` (A,B,C,noise), `length` (frames @ 50 Hz, be16; 0 = unknown), `fade`
+(be16), `HiReg`, `LoReg`, `pointsPtr`, `blocksPtr`. Points: `SP`, `INIT`, `INTERRUPT(PLAY)` (be16 each). Blocks:
+repeated `{addr be16, len be16, dataPtr be16}` terminated by `addr == 0`. Clamp block `addr+len` to 0x10000 and to
+the file end (GME warns and clamps). Reject files > the existing 256 KB limit; AY files are normally < 64 KB.
+`fileVersion > 2` → accept with a warning (GME behaviour). Parsing uses only fixed-size locals; metadata (title,
+author) can feed the existing UI title path.
+
+### 5.2 Machine start-up (behaviour per ZXAYEMUL spec / GME)
+
+* RAM image `uint8_t ram[65536]` (heap, allocated once). Fill: `0x0000–0x00FF = 0xC9` (RST → RET), `0x0100–0x3FFF = 0xFF`,
+  `0x4000–0xFFFF = 0x00`. Copy each block to its address. **All 64 KB is writable** (GME; several tracks write low
+  memory) — Q5.
+* Registers: `A,B,D,H = HiReg`; `F,C,E,L = LoReg`; shadow set equal; `IX = IY = HiLo`; `SP` from the points table;
+  `I = 0`, `R = 0`, IM 0, IFF cleared (`Z80::reset()`).
+* `INIT = 0 ⇒ first block address`. Stub at 0x0000: with `PLAY != 0`:
+  `DI; CALL init; loop: IM 1; EI; HALT; CALL play; JR loop`; with `PLAY == 0` (player is interrupt-driven by
+  the tune itself): `DI; CALL init; loop: IM 2; EI; HALT; JR loop`. `ram[0x38] = 0xFB` (`EI`, followed by the
+  filled `RET`). Tunes with their own interrupt routines set `I`/IM 2 themselves.
+* Clocks: **Spectrum mode** CPU 3,546,900 Hz, frame = CPU/50 = 70,938 T (GME's constants; real 128K is 70,908 — Q7),
+  AY clock = CPU/2 = 1,773,450 Hz — PatiSonic's existing default is 1,773,400 Hz: use the latter to keep
+  `Ay38912` unchanged (the 0.003 % difference is inaudible; recorded as a deliberate deviation). **CPC mode**
+  (auto-detected, see 5.3): CPU 2,000,000 Hz per GME, AY clock 1,000,000 Hz (Q6).
+
+### 5.3 I/O decoding (OUT/IN)
+
+* Spectrum: `(port & 0xFEFF) == 0xFEFD` → AY register select (`value & 0x0F`); `== 0xBEFD` → AY data write. First
+  access latches **spectrum mode**.
+* CPC (only while not yet in spectrum mode): high byte `0xF4` → latch data; `0xF6` with `value & 0xC0 == 0xC0` →
+  register select from latch (& 0x0F); `== 0x80` → write latch to selected register. First access latches CPC mode
+  and switches the clock rates.
+* `(port & 0xFF) == 0xFE` writes (beeper, bit 4): ignored in Phase 1 (Q4: whether to model the beeper — GME exposes
+  it as a 4th voice and some tunes use it). Everything else: ignored.
+* `IN`: `(port & 0xFF) == 0xFE` → `0xFF` (GME: "other values break some beeper tunes"); everything else `0xFF`. Reading
+  AY registers via 0xFFFD is not modelled (Q6b).
+
+### 5.4 Interrupts, play loop and AY event ingestion
+
+* A frame counter in T-states raises `isActiveINT()` for the first 32 T of each 70,938-T frame. Played-frame count
+  (for `iElapsedSeconds`, song length and end detection) = interrupts delivered.
+* The VM is **time-sliced by output sample**: `bool AyPlayer::next(Sample&)` advances the CPU until
+  `clock >= sliceEnd`, where `sliceEnd += tstatesPerSample` in **Q16.16 fixed point**
+  (`tstatesPerSample = cpuHz·65536 / outRate`, computed once at init with the existing integer `divideWide`;
+  ≈ 221.68 T at 16 kHz, ≈ 443.4 T at 8 kHz). Ends of instructions overshoot by ≤ 23 T; the carry-over keeps the long-term rate exact.
+* AY register writes seen during the slice go into the event ring with their T-state stamp, then are applied to a
+  14-byte register image **at the slice boundary** and handed to `Ay38912::writeRegisters(image, restart13)` once per
+  slice that contains writes. Writes to R13 set `restart13` for that call (YM-style "every R13 write restarts the
+  envelope", which equals AY hardware; `VtxPlayer`'s `0xFF` sentinel convention is reused internally). Register
+  masks applied by the VM before storing: R1/3/5 `& 0x0F`, R6 `& 0x1F`, R8–10 `& 0x1F`, R13 `& 0x0F`; R14/R15 (I/O
+  ports) are ignored; `Ay38912` only needs R0–R13.
+* This quantises every register write to the output-sample grid (62.5 µs at 16 kHz), one *quarter* of which is the
+  AY renderer's own oversampling step. Rationale: **zero change to the synthesis algorithm**, which is a stated
+  constraint. If trace comparison (section 8.4) shows audible divergence on "digidrum"/SID-voice tunes (volume
+  register written faster than the output rate), the escalation is an **additive** `Ay38912::writeRegister(reg,val)`
+  applied at oversample-tick granularity, introduced only with demonstrated necessity (Q10). Not part of Phase 1.
+* Cost control without losing accuracy: when `halted` and no INT is pending, the VM jumps the clock to the next INT
+  window start (R fix-up as in 4.4), never past the slice end; output-wise this is identical to executing the
+  HALT loop. The first INIT call can legitimately run for many frames — the time slicing makes this safe (audio
+  continues; PatiSonic outputs the silent AY meanwhile, as GME does).
+* Termination: stop after `length` frames if non-zero (plus fade handling TBD, Q3b); if `length == 0`, run until the
+  existing 20-minute cap used by MOD/SQT (`20 * 60 * 10` chunks).
+* Real-time safety: the render path performs no allocation, no division, no floating point, no logging.
+
+### 5.5 Integration into PatiSonic
+
+* `track_format.h`: add `EAy` **before** `EUnsupported` and a `".ay"` check (3-char suffix, as `.ym`);
+  `playback.cpp`: add `PlayAy` and extend `players[]` in the same order; heap `maximum` in `app.cpp` gains
+  `+ 65536 + ~4 KB` for `EAy` (it currently adds `inputLimit + decodeLimit`).
+* `ReadSample<AyPlayer>` adapter and `iChannelLevel[]` come for free through the existing template/`Ay38912::channelLevel`.
+* UI strings: status text, format label table, README, About text, a SIS pkg note; `Q3` decides how multiple songs per
+  `.ay` are exposed.
+* `AudioOutput`/`Ay38912` remain untouched.
+
+---------------------------------------------------------------------------------------------------------------
+
+## 6. Architecture diagram
+
+```mermaid
+flowchart LR
+  F[".ay file"] --> P["ay_file: parse + validate"]
+  P --> M["AyMachine: 64 KB RAM + stub"]
+  M <--> Z["Z80 core (third_party/z80cpp)\nZ80operations bus"]
+  Z -- "OUT 0xFFFD/0xBFFD + T-stamp" --> E["event ring"]
+  E --> R["register image (14 B)"]
+  R --> A["Ay38912 (unchanged)"]
+  A --> O["AudioOutput (FIR, gain, A-law)"]
+  O --> D["RDevSound 50 ms chunks"]
+```
+
+---------------------------------------------------------------------------------------------------------------
+
+## 7. Constraints → how each is enforced
+
+| Constraint | Enforcement |
+|---|---|
+| No from-scratch Z80 | Baseline = vendored z80cpp; port is mechanical and scripted |
+| Don't touch AY algorithm | Only existing `writeRegisters`/`renderSample` are used; Q10 is the only (additive, gated) exception |
+| No float in Z80 path | grep gate in Phase 1 (`float|double` forbidden in core, bus, VM; compile with `-msoft-float` and check object for `__*sf*`/`__*df*` libgcc symbols at link) |
+| No allocation while rendering | All buffers allocated in `AyPlayer` construction/`open()`; Phase 3 acceptance checks min-free-heap log is constant |
+| T-state accuracy incl. interrupts | Section 4.4 contract + Phase 2 timing/trace tests |
+| No ULA/tape/graphics/paging in CPU lib | Directory/licence boundary; library includes only `z80_types.h`; CI-by-script grep for forbidden names |
+| No premature ARM assembly | Only measured need (Phase 4 budget miss) can reopen; C++ options (inline bus/template) come first |
+| Implement nothing before review | This document only |
+
+---------------------------------------------------------------------------------------------------------------
+
+## 8. Validation plan
+
+### 8.1 Host harness layout (not packaged, not in `src/`)
+
+`tests/z80/` builds with the host g++ in **`-std=gnu++98 -pedantic -Wall -Wextra`** (so any C++11 creep fails)
+against the *ported* sources, plus a second build against pristine upstream for differential runs.
+
+### 8.2 ZEXDOC / ZEXALL (correctness)
+
+* CP/M shim as in upstream's `example/z80sim.cpp` (BDOS 2 and 9 only; trap at 0x0005; load at 0x0100).
+* Pass criteria: every line `OK`, no `ERROR`, and the CRC lines identical between pristine upstream and ported builds.
+  ZEXALL baseline **[measured]**: 46.73 G T-states, 72.5 s on the host.
+* Gate: run both; archive logs under `docs/` only if small (otherwise CI artefact).
+* On EPOC32 hardware ZEXALL = 46.7 G T-states, which at an **[estimate]** 15–30 MT/s is ≈ 26–52 minutes; run it once
+  at Phase 4, with per-test lines appended to a log file so an interrupted run still yields partial coverage
+  (CRCs cannot be truncated). If throughput is lower, ZEXDOC alone (also ≈ half-hour class) is the on-device gate and ZEXALL stays host-only.
+
+### 8.3 Instruction timing and bus-order tests
+
+1. **Reference T-state table test**: for every opcode in the unprefixed, CB, ED, DD/FD, DDCB/FDCB maps, execute from
+   a fixed machine state through the contract bus (4.4) and compare the T-state counter and the ordered
+   `{M1,MR,MW,IO,idle}` event list against an independent reference. Reference candidates (decide at Phase 2):
+   * **SingleStepTests/z80** (`v1/*.json`, MIT licence **[measured]**; per-cycle traces, registers incl. WZ/Q, ports);
+     data-only, used by the host harness, not shipped. Availability/format to be re-verified when adopting.
+   * Fuse's `z80` test vectors (`tests.in/.expected`, GPL-2+; data only, dev-time only).
+   * Zilog UM0080 timing tables transcribed into a table in the test, as a human cross-check for the above.
+2. **Interrupt tests**: IM 0/1/2 acknowledge = 13/13/19 T; `EI` one-instruction delay; INT lost while DI; INT during
+   HALT leaves PC after the HALT; NMI path (11 T); `LD A,I`/`LD A,R` flag P/V sampling of IFF2; INT window shorter than the longest
+   instruction must not be missed (32 T vs 23 T); `LDIR` interrupted mid-block returns to the instruction start.
+3. **Flag/undocumented**: Patrik Rak's `z80test` (Q/MEMPTR flags) and `z80ccf`-class tests, as upstream claims
+   support for them. Licence/redistribution of the test binaries to be checked before copying; these are dev-time only.
+4. **GCC 3.0 gate**: after each core/VM change, `psion build` compile + link of a trimmed config must remain
+   warning-free with `-Wall`; **endianness assertion test** (4.2 #2) run on the host *and* once on device as part of the benchmark executable.
+
+### 8.4 Reference AY playback traces
+
+* Build a **trace tool** (host) that, for a corpus of `.ay` files (chosen for features: Spectrum 128, CPC, IM 2
+  self-interrupting, beeper-only, digidrum/SID-voice, tunes with low-memory data, a deliberately corrupt file), runs
+  the VM headlessly for N frames and dumps `(frame, T-offset, reg, value)` AY write events plus the frame-level
+  register image.
+* Compare against a reference trace produced by GME's `Ay_Emu` (built on the host only, as a **test oracle; not
+  linked into PatiSonic**) with a patched `Ay_Apu::write` logging callback, or against `ayemul`/`zxtune` register
+  dumps where available. Acceptance: identical register-image sequence per frame for all non-timing-sensitive tunes;
+  for tunes where event T-offsets differ, a per-event deviation report with a tolerance of ±1 sample-slice
+  (≈ 222 T at 16 kHz) and an explanation list (known GME differences: IM-2 acknowledge 18 vs 19 T, fixed 12 T INT
+  vs per-instruction boundary; GME has no WZ/Q; frame length constant).
+* Audio-level check: render N seconds to 16-bit PCM from the VM through `Ay38912` and from the existing player on
+  an equivalent register dump (round-trip a YM/VTX through the same `Ay38912`) and compare sample-exactly — guarantees the AY side is
+  unchanged.
+* Failure-mode corpus: truncated header, offsets out of range, zero block length, `addr+len > 0x10000`, missing
+  songs, `INIT`/`PLAY` pointing into data, infinite INIT, stack overflow into code: must produce a clean error or
+  continuous (silent) audio, never a crash or heap growth.
+
+---------------------------------------------------------------------------------------------------------------
+
+## 9. Benchmark procedure (Linux and EPOC32 hardware)
+
+Metrics (all integer-only reporting): **MT/s** (millions of T-states emulated per second), **render ratio**
+(CPU time to render 1 s of AY audio ÷ 1 s), **worst chunk render time**, **minimum free heap**, binary size.
+
+### 9.1 Linux (host)
+
+1. Build `tests/z80bench` (host, `-O2 -std=gnu++98`) with the *same sources* as the EPOC build.
+2. Workloads: (a) ZEXALL (throughput, 46.7 G T); (b) synthetic NOP/LD/ALU/LDIR mixes of 100 M T-states
+   (isolates the bus overhead); (c) the AY corpus rendered for 60 s of audio via `AyPlayer::next()` including `Ay38912`.
+3. Record: min/median of 5 runs, `perf`/`time` output, host CPU model, compiler flags. Purpose: regression baseline,
+   *not* a target for the device.
+4. Optional ARM-emulated check: not required; QEMU timings must not be used as device estimates.
+
+### 9.2 EPOC32 (netBook, StrongARM)
+
+Use the existing toolchain only; **no device access happens in this planning task**, and the device flow below is
+for later phases and needs the owner's approval for deploys.
+
+1. Create a **console EXE** `AyBench` (modelled on `psion-toolchain/examples/hello-console`: UIDs, `-D__EXE__`,
+   `eexe.lib`) so it does not share the PatiSonic app UID/footprint. Output is a log file `C:\ayz80.log`
+   (same pattern as `C:\netbook-player.log`); results are also checked into a table in this document/PR.
+2. Build: `psion doctor` → `psion build --config <bench .psioncfg> --project-dir .` (the `.psioncfg` for the bench
+   is project-local; the toolchain repo is not modified). Package as a SIS with `makesis` via a `steps` entry.
+3. Transfer and run: `psion device status` → `psion device deploy <sis> --approve` (backup/rename/digest rollback built in) →
+   the user starts the app from the netBook launcher (`psion device run` is documented as *unverified*); retrieve with `psion device get`.
+   Keep the netBook on external power, screen saver off, no other apps; record battery/AC, free RAM, clock mode if the OS reports it.
+4. Test sequence (each logged with `User::TickCount()` deltas **and** `TTime`-based wall time, since TickCount
+   granularity is coarse — measure ≥ 10 s windows):
+   a. Endianness/ABI self-test: `sizeof(RegisterPair)==2`, byte order, `sizeof(Z80)`.
+   b. Micro-benchmarks: 20 M T-states each of NOP stream, ALU mix, `LDIR`, `HALT` loop; report MT/s.
+   c. ZEXDOC (full) with per-test log lines (≈ 30–50 min [estimate]); ZEXALL if time allows.
+   d. AY render: 60 s of each corpus tune through the real `AyPlayer` + `Ay38912` + `AudioOutput` **without** `RDevSound`:
+      render ratio and worst 50 ms-chunk time.
+   e. End-to-end: PatiSonic with `.ay`, 10-minute run, compare `Playback … max render … wait` lines already logged by
+      `PlayTrack` (heap free/min every 30 s) — no underruns (`KErrTimedOut`), min-free-heap flat after the first minute.
+5. **Budgets [proposed; to be confirmed against the first measurements]**: worst-case render of a 50 ms chunk
+   ≤ 50 % of 50 ms (25 ms) for the heaviest corpus tune at 16 kHz filtered mode; average render ratio ≤ 35 %;
+   no heap growth; achieved ≥ 8 MT/s on the HALT-free mix (3.55 MT/s is needed for real-time Spectrum speed, leaving UI headroom).
+   Rough prior **[estimate]**: 3.55 MT/s ≈ 0.8 M instructions/s; at 206 MHz that leaves ~250 ARM cycles per Z80
+   instruction — likely sufficient for AY playback (the AY synth + FIR already run in time on-device) but not
+   enough margin for a full Spectrum without optimisation; hence the gate before any devirtualisation work.
+6. Reporting: a table in the PR (host vs device, per workload) and the raw logs attached.
+
+---------------------------------------------------------------------------------------------------------------
+
+## 10. Phased implementation plan with independent acceptance criteria
+
+| Phase | Deliverable | Independent acceptance criteria |
+|---|---|---|
+| **0 — Decisions & provenance** | Answers to Q1–Q3; `third_party/z80cpp/{COPYING,UPSTREAM.md}` plan agreed; licence notice text drafted | Written decision on licence option A/B/C; owner sign-off on baseline commit ids; no code |
+| **1 — Port & GCC 3.0 gate** | Pristine `upstream/`, `tools/port-z80cpp.py`, ported `z80*.{h,cpp}`, `PORTING.md`; trimmed `.psioncfg` (project-local) that compiles/links the core alone | `psion build` compile **and link** of core with PatiSonic flags + `-Wall`: 0 errors/0 warnings; no libgcc division/float symbols (`nm -u`); no writable statics (`objdump -h` `.data`/`.bss` empty for core); endian self-check present; regenerating the port is byte-identical to the committed files |
+| **2 — Host verification** | `tests/z80/`: CP/M shim, ZEXDOC/ZEXALL, timing & interrupt tests, differential vs pristine upstream | ZEXDOC+ZEXALL all `OK` on ported build and CRCs identical to pristine; 100 % of unprefixed/CB/ED/DD/FD/DDCB opcodes pass the T-state + bus-order comparison; interrupt test list (8.3.2) passes; builds clean with `-std=gnu++98 -pedantic` |
+| **3 — AY machine & trace tooling (host)** | `ay_file`, `ay_machine`, trace tool, corpus | Parser rejects every malformed corpus file without out-of-range access (ASAN/UBSAN clean); register-image sequence matches GME oracle on the agreed corpus; deviations listed and explained; zero allocations after init (instrumented allocator test) |
+| **4 — AY player + EPOC32 compile** | `AyPlayer::next(Sample&)`, Q16 slicing, HALT fast-forward; EPOC unit added to build scripts (and the `.psioncfg` handed to its owner) | Host audio output through the real `Ay38912` is stable (golden-PCM hash) and equals the pre-existing pipeline on a round-tripped register dump; `psion build` of full PatiSonic succeeds with no new warnings; SIS size delta reported |
+| **5 — PatiSonic integration** | `EAy`, `PlayAy`, heap limit, UI strings, README/notices, recognizer/browser behaviour, multi-song UX per Q3 | `.ay` is browsable/recognised/queued like other formats; non-AY formats show unchanged behaviour (compare their sample output hashes before/after); stop/pause/seek-less operations behave; no regression in existing playlist/shuffle tests (manual list) |
+| **6 — Hardware benchmark & acceptance** | `AyBench` EXE, logs, results table | Section 9.2 steps a–e completed; budgets met or an agreed remediation list; ZEXDOC passes on device (or a documented, owner-approved substitute); 10-minute playback without underrun/heap growth for the corpus |
+| **7 — Core hand-off for full Spectrum (separate project)** | `third_party/z80cpp` consumable standalone; interface doc; contention hook (`addressOnBus`) validated by a mini-bus test | Library builds with a different bus (a 48K-timing test bus) without edits; ULA/paging/tape absent from the library (grep gate); Q9 devirtualisation decision recorded from measurements |
+
+Each phase merges on its own, with a green `psion build` of the existing app, and with the previous
+phase's acceptance rerun.
+
+---------------------------------------------------------------------------------------------------------------
+
+## 11. Open technical questions
+
+| # | Question | Needed by | Default if unanswered |
+|---|---|---|---|
+| Q1 | Accept GPL-3.0 for distributed binaries (A), seek relicence from the author (B), or switch core (C)? | Phase 0 | A, plus B in parallel |
+| Q1b | Are the QL32-derived pieces (`ay38912.cpp` etc.) and every other bundled item compatible with a GPL-3.0 binary? (README only links QL32's notices on a branch) | Phase 0 | Review before release |
+| Q2 | Vendored ZXMetalCircle copy vs. upstream HEAD + Q patch; who owns the Q-fix provenance statement? | Phase 0 | Vendored copy, three commits recorded |
+| Q3 | Multi-song `.ay`: only `firstSong`; or expand into playlist entries; or next/prev subsong keys? Fade after `length`? | Phase 5 | Play `firstSong`, `length` (+ fixed 2 s fade) — Q3b |
+| Q4 | Model the beeper (port 0xFE bit 4) as a mixed fourth voice? Requires a beeper edge→sample path outside `Ay38912` | Phase 4 | No (silent) |
+| Q5 | Is writing to 0x0000–0x3FFF permitted (GME) or write-protected (spec's "ROM")? | Phase 3 | Writable (GME) |
+| Q6 | CPC details: clocks 2.0 MHz CPU / 1.0 MHz AY and PPI-style decode follow GME; verify against the ZXAYEMUL spec/real files. Q6b: should `IN` from the AY read port return register data? | Phase 3 | GME behaviour |
+| Q7 | Frame length 70,938 T (GME 3,546,900/50) vs 70,908 T (real 128K); AY clock 1,773,400 (existing) vs 1,773,450 | Phase 3 | GME frame; PatiSonic AY clock |
+| Q8 | Where do the `.psioncfg` edits live, given the toolchain repo must not be modified here? | Phase 4 | Project-local copy; PR to toolchain owner |
+| Q9 | Is the virtual bus acceptable on the SA-1100 or is a devirtualised/inline bus required? | Phase 6 | Keep virtual until measured |
+| Q10 | Are quantised-to-sample AY writes audibly sufficient for digidrum/SID-style tunes at 8/16 kHz output? If not, an additive per-register `Ay38912` entry point is needed (a touch of the synth file) | Phase 3/6 | Quantise; escalate with evidence |
+| Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | Locally-held corpus, not committed |
+| Q12 | On-device ZEXALL duration may be too long; accept ZEXDOC-only as the device gate? | Phase 6 | Yes, if the throughput estimate holds |
+| Q13 | The psion toolchain's SIS/`run` capabilities are documented as unverified for EXEs; who launches the bench on the device? | Phase 6 | User launches manually |
+
+---------------------------------------------------------------------------------------------------------------
+
+## 12. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| GPL-3.0-only core in an MIT project | Distribution terms of the product change; potential non-compliance if overlooked | Q1 gate, isolated directory, notices, README statement, release checklist |
+| Missing upstream `LICENSE` file in `jsanchezv/z80cpp` | Weak provenance for the grant | Reference `Z80Core/LICENSE.md` and ZXMetalCircle's GPL text in `UPSTREAM.md`; ask the author to add a file (part of B) |
+| Silent big-endian register-pair layout under GCC 3.0 | Totally wrong emulation without any compile diagnostic | Force little-endian; runtime + compile-time self-checks in host and device tests |
+| GCC 3.0 optimiser/codegen defects on the huge `switch` bodies | Wrong code that host tests cannot reveal | On-device ZEXDOC (only authoritative gate), `-O2` first, bisect to `-O1` per function if needed |
+| Throughput on SA-1100 below estimate | AY playback underruns or UI starvation | HALT fast-forward; measured budgets; then devirtualise (C++), never ARM asm first |
+| Quantised AY writes degrade timing-sensitive tunes | Audible mismatch vs GME | Trace tests, Q10 escalation path |
+| Hostile/corrupt `.ay` files | Crash, heap exhaustion, endless loop | Bounds-checked parser, fixed buffers, per-sample time slicing, failure corpus under sanitizers |
+| Heap sizing (`maximum` heap) | `KErrNoMemory` on large AY (64 KB RAM + 256 KB file + decode) | Raise limit explicitly for `EAy`; log min free heap; consider freeing the input buffer after blocks are copied |
+| Build-script drift (unit lists in three places) | Link errors or missed unit | Single checklist in Phase 4 PR; dry-run `psion build --dry-run` |
+| Test-data/oracle licensing (GME LGPL, Fuse GPL, z80test) | Contamination if copied into shipped code | Dev-only, out-of-tree, never linked/shipped; no code copied |
+| Remote SDK availability (SSH, Wine) | Blocks the GCC 3.0 gate | `psion doctor` precheck; local host gate still catches C++98 violations |
+| Toolchain's own caveats (SA-1100 compatibility of arbitrary code "not exhaustively checked") | Unknown illegal-instruction faults | `-march=armv4t -mshort-load-bytes` already in use by PatiSonic; Phase 6 is the proof |
+
+---------------------------------------------------------------------------------------------------------------
+
+## Appendix A — Probe log summary **[measured]**
+
+Rejected by the ER5 `arm-epoc-pe-g++` (GCC 3.0): `<stdint.h>`, `<cstdint>`, `= default`, `auto` deduction,
+`enum class`, `Enum::Value` qualification of an unscoped enum, non-static member initialisers (scalar and array),
+`override`, `nullptr`, `static_assert`, `__BYTE_ORDER__`-based endianness (macro absent). Accepted: in-class
+`const static` integral constants, union-of-struct register pairs, reference parameters, inline members defined
+out of line, templates (array-reference helper), pure-virtual interfaces, `new` with `-fcheck-new`, `long long`
+shifts, 64-bit arithmetic, integer `/` and `%` (link-time libgcc dependency), non-ASCII comment bytes.
+The fully ported `z80.cpp` (≈ 6,000 lines after inlining the headers) compiled in ~2 s to an 80,550-byte object with `-Wall` clean.
+Temporary probes lived under `/tmp/gccprobe` and were never added to the repository.
+
+## Appendix B — References
+
+* José Luis Sánchez, `Z80Core` (Java, GPL-3.0) and `z80cpp` (C++ port by deesix), https://github.com/jsanchezv/z80cpp
+* ZXMetalCircle (Shaeon), https://github.com/shaeon/ZXMetalCircle — `third_party/z80cpp`, README "Z80 CPU" credit
+* Game Music Emu (libgme), `gme/Ay_Emu.cpp`, `Ay_Cpu.cpp` — LGPL-2.1, behavioural reference only
+* ZXAYEMUL file format description (Project AY)
+* Z80 test material: ZEXDOC/ZEXALL (Frank Cringle / Yaze, with Ian Bartholomew / J.G. Harston adaptations), SingleStepTests/z80 (MIT), Fuse z80 test vectors, Patrik Rak's z80test
+* psion-toolchain: `docs/build-guide.md`, `docs/verification-status.md`, `docs/plp-guide.md`, `examples/patisonic/.psioncfg`
