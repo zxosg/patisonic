@@ -1017,8 +1017,37 @@ with UID3 `0` (toolchain console-EXE convention) it launches. `aybench.psioncfg`
 (`psion device run`): self-test pass, synthetic-tune hash equals host, micro 6.5-11.3 MT/s (alu 8.05), render 18.8 %, worst tick 31 ms;
 ZEXDOC ~6.1 MT/s (full run ~2 h) was stopped early, so Q12 needs a device substitute (e.g. `zex=off` or a ZEXDOC subset).
 
-**Phase 6 remaining:** all device checks (owner). Next action: authorize device use or copy the two SIS files and corpus by hand,
-run AyBench, return `ayz80.log` and the smoke-check results. Open: Q9, Q11, Q12, Q13.
+**Q12 resolved (ZEXDOC subset gate).** `zexsel=1,4,8,10-12,13-66` (0-based; 60 of 67 ZEXDOC tests) is the on-device gate. It excludes
+the seven heaviest tests (0, 2, 3, 5, 6, 7, 9; ~41 G of the 46.7 G T-states), keeps every instruction group, and costs 5.633 G T
+(host: 9.5 s, all OK). On the device it took 912 s = 15.2 min at 6.18 MT/s (target <= 15 min: 1.5 % over). Tests have independent
+CRCs, so a subset is a valid gate; the full ZEXDOC/ZEXALL remain host-only (Phase 2). Runbook notes: `C:\ayz80\run.cfg` overrides
+`aybench.cfg` (`psion device put` cannot overwrite); `zexdoc.bin` must sit in `C:\ayz80\`; AyBench deletes a stale `C:\ayz80.stop`
+at start; the log is locked until the "Done" key press.
+
+**Phase 6 device results** (AyBench3.exe, UID3 0, netBook, `psion device run`, 30 s per tune, 64 Hz tick; log `/tmp/ayz80.dev3.log`):
+
+| Check | Result | Budget | Status |
+|---|---|---|---|
+| Self-test | pass; sizeof Z80 1104, AyPlayer 69972, AyMachine 69752 | pass | ok |
+| Micro nop / alu / ldir / halt | 6.77 / 7.24 / 12.82 / 13.28 MT/s (first run: alu 8.05) | alu >= 8 | **FAIL (7.24; run-to-run spread 7.2-8.05, not yet explained)** |
+| ZEXDOC subset | 60 of 60 OK, 0 ERROR, 6.18 MT/s, 912 s | all OK | ok |
+| AY hashes (8 corpus + synthetic) | all 9 equal host | equal | ok |
+| Synthetic tune | 15.6 % avg, worst tick 16 ms | <= 35 %, <= 25 ms (+1 tick) | ok |
+| 008e21d5, 9a31bdfe, dd47963c | 24-26 % avg, worst 31 ms (2 ticks) | same | ok |
+| 006cf211 | 23.1 % avg, worst 78 ms (1 chunk) | same | FAIL worst only |
+| 7d69e1c9, 99358c51 | 24-26 % avg, worst 47 ms (3 ticks) | same | FAIL worst only |
+| aac46e38 | 76.4 % avg (69.7 % in the earlier run), worst 47 ms | same | **FAIL** |
+| 192cf5f5 | 96.8 % avg (79.5 % earlier), worst 62 ms | same | **FAIL** |
+| Heap | dip ~70 KB (one player), recovers | no growth | ok |
+
+Reading: correctness is established on hardware (hashes, ZEXDOC subset). Throughput budgets are NOT met for the two heaviest
+tunes (`aac46e38`, `192cf5f5`: render ratio 70-97 %, i.e. real-time is marginal), and the first run (without ZEXDOC before it) showed the
+other six with worst ticks of one tick (16 ms) while the second run, which followed 15 min of ZEXDOC, shows isolated 31-78 ms
+spikes; these are most likely PLP/serial or system background activity (other sessions poll the same link), not the core, but this is
+unproven. The 8 MT/s alu budget is also missed in this build (7.24). Consequence: PatiSonic on the netBook cannot assume headroom
+for the two heavy tunes; Phase 7 options are a lower render rate/`filtered=0`, chunk size tuning, or core hot-path work (no ARM asm
+without a separate decision). Remaining for the owner: PatiSonic smoke checklist and 10-minute playback test. Open: Q9, Q11, Q13
+(resolved: UID3 0), and a new Q14: accept the budgets as measured, or require Phase 7 optimisation for `aac46e38`/`192cf5f5`?
 
 **Phase 4 needs:** a decision on Q3 (subsong) and Q10 (quantised writes) only if the golden-PCM comparison shows
 an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if one exists (none in the corpus).
@@ -1040,7 +1069,7 @@ an audible problem; the `.psioncfg` copy (Q8); and the owner's CPC test file if 
 | Q9 | Is the virtual bus acceptable on the SA-1100 or is a devirtualised/inline bus required? | Phase 6 | Keep virtual until measured |
 | Q10 | Are quantised-to-sample AY writes audibly sufficient for digidrum/SID-style tunes at 8/16 kHz output? If not, an additive per-register `Ay38912` entry point is needed (a touch of the synth file) | Phase 3/6 | Quantise; escalate with evidence |
 | Q11 | Which AY corpus and which oracle (GME build vs ayemul/zxtune dumps) are authoritative for traces? Redistribution rights for test files | Phase 3 | **Done**: locally-held corpus (227 distinct files) and the GME oracle, not committed; no CPC file in the corpus |
-| Q12 | On-device ZEXALL duration may be too long; accept ZEXDOC-only as the device gate? | Phase 6 | Yes, if the throughput estimate holds |
+| Q12 | On-device ZEXALL duration may be too long; accept ZEXDOC-only as the device gate? | Phase 6 | **Resolved:** ZEXDOC subset `zexsel=1,4,8,10-12,13-66` (60/67), 15.2 min, passed |
 | Q14 | Patch the `OUT (n),A` WZ carry (n=0xFF) in the port script (P9)? | Phase 7 (Spectrum) | No change now; decide before Phase 7 |
 | Q13 | The psion toolchain's SIS/`run` capabilities are documented as unverified for EXEs; who launches the bench on the device? | Phase 6 | User launches manually |
 

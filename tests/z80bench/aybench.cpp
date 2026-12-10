@@ -78,10 +78,11 @@ struct Config {
     bool micro, ay, filtered;
     int zex;                       // 0 off, 1 ZEXDOC, 2 ZEXALL
     unsigned window, seconds, maxFiles;
-    char corpus[96], data[96];
+    char corpus[96], data[96], zexsel[160];
     Config() : micro(true), ay(true), filtered(true), zex(1), window(10), seconds(60), maxFiles(kMaxFiles) {
+        zexsel[0] = 0;
 #ifdef __EPOC32__
-        strcpy(corpus, "C:\\ayz80\\corpus\\");
+        strcpy(corpus, "C:\\ayz80\\");
         strcpy(data, "C:\\ayz80\\");
 #else
         strcpy(corpus, "corpus/");
@@ -141,7 +142,7 @@ public:
     void readConfigFile(const char* path) { readConfig(path); }
     void readConfigDefault();
     void emit(Line& l);
-    void zexLine(const char* text);
+    void zexLine(const char* text, unsigned t);
 
 private:
     // Platform layer.
@@ -157,6 +158,7 @@ private:
     void selfTest();
     void micro(const char* name);
     void zex(const char* file);
+    void selectTests(Byte* ram);
     void aySuite();
     void ayRender(const char* name, const Byte* data, unsigned size);
     static unsigned number(const char* v);
@@ -198,6 +200,7 @@ bool Bench::open() {
     if (fs_.Connect() != KErrNone)
         return false;
     fs_.MkDirAll(_L("C:\\ayz80\\"));
+    fs_.Delete(_L("C:\\ayz80.stop")); // a stale stop file would end the run at once
     if (log_.Replace(fs_, _L("C:\\ayz80.log"), EFileWrite) != KErrNone)
         return false;
     TRAPD(err, console_ = Console::NewL(_L("AyBench"), TSize(KConsFullScreen, KConsFullScreen)));
@@ -422,6 +425,7 @@ void Bench::setKey(const char* key, const char* value) {
     else if (!strcmp(key, "zex")) cfg_.zex = !strcmp(value, "doc") ? 1 : !strcmp(value, "all") ? 2 : 0;
     else if (!strcmp(key, "window")) cfg_.window = number(value);
     else if (!strcmp(key, "seconds")) cfg_.seconds = number(value);
+    else if (!strcmp(key, "zexsel") && strlen(value) < sizeof cfg_.zexsel) strcpy(cfg_.zexsel, value);
     else if (!strcmp(key, "maxfiles")) cfg_.maxFiles = number(value);
     else if (!strcmp(key, "corpus") && strlen(value) < sizeof cfg_.corpus) strcpy(cfg_.corpus, value);
     else if (!strcmp(key, "data") && strlen(value) < sizeof cfg_.data) strcpy(cfg_.data, value);
@@ -535,16 +539,58 @@ void ZexBus::put(char c) {
         return;
     if (c == '\n') {
         text[n] = 0;
-        owner->zexLine(text);
+        owner->zexLine(text, t);
         n = 0;
     } else if (n < kLineMax - 1) {
         text[n++] = c;
     }
 }
 
-void Bench::zexLine(const char* text) {
+void Bench::zexLine(const char* text, unsigned t) {
     Line l;
-    l.s("zexline").kv("ticks", ticks() - zexStartTicks_).kv("wall", wall() - startWall_).s(" text=").s(text);
+    l.s("zexline").kv("t32", t).kv("ticks", ticks() - zexStartTicks_).kv("wall", wall() - startWall_).s(" text=").s(text);
+    emit(l);
+}
+
+// ZEXDOC/ZEXALL keep their test pointer table at 0x013A (zero terminated). A "zexsel" list of
+// 0-based indices or ranges (e.g. 1,4,13-66) rewrites it in RAM so only those tests run.
+void Bench::selectTests(Byte* ram) {
+    if (!cfg_.zexsel[0])
+        return;
+    enum { kTable = 0x013A, kMax = 80 };
+    unsigned total = 0;
+    while (total < kMax && (ram[kTable + 2 * total] | ram[kTable + 2 * total + 1]))
+        ++total;
+    unsigned ptr[kMax];
+    for (unsigned i = 0; i < total; ++i)
+        ptr[i] = ram[kTable + 2 * i] | (unsigned(ram[kTable + 2 * i + 1]) << 8);
+    unsigned out = 0;
+    const char* p = cfg_.zexsel;
+    while (*p) {
+        if (*p >= '0' && *p <= '9') {
+            const unsigned first = number(p);
+            unsigned last = first;
+            while (*p >= '0' && *p <= '9')
+                ++p;
+            if (*p == '-') {
+                ++p;
+                last = number(p);
+                while (*p >= '0' && *p <= '9')
+                    ++p;
+            }
+            for (unsigned index = first; index <= last && index < total && out < kMax; ++index) {
+                ram[kTable + 2 * out] = Byte(ptr[index] & 0xFF);
+                ram[kTable + 2 * out + 1] = Byte(ptr[index] >> 8);
+                ++out;
+            }
+        } else {
+            ++p;
+        }
+    }
+    ram[kTable + 2 * out] = 0;
+    ram[kTable + 2 * out + 1] = 0;
+    Line l;
+    l.s("zexsel").kv("tests", out).kv("of", total).ks("list", cfg_.zexsel);
     emit(l);
 }
 
@@ -567,6 +613,7 @@ void Bench::zex(const char* file) {
     if (!cpu) { DestroyBus(bus); FreeBuffer(image); return; }
     memcpy(&bus->ram[0x100], image, size);
     FreeBuffer(image);
+    selectTests(bus->ram);
     bus->cpu = cpu;
     bus->owner = this;
     cpu->reset();
@@ -685,6 +732,7 @@ void Bench::aySuite() {
 void Bench::readConfigDefault() {
 #ifdef __EPOC32__
     readConfig("C:\\ayz80\\aybench.cfg");
+    readConfig("C:\\ayz80\\run.cfg"); // optional override; psion device put cannot overwrite aybench.cfg
 #endif
 }
 

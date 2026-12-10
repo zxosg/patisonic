@@ -17,6 +17,7 @@ def parse(path):
             if "=" in p:
                 k, v = p.split("=", 1)
                 kv[k] = v
+        kv['_raw'] = raw
         rows.append((parts[0], kv))
     return rows
 
@@ -49,10 +50,18 @@ def main():
                 fails.append("alu throughput")
     for k, kv in dev:
         if k == "zex":
-            print(f"| zex {kv.get('file')} | completed={kv.get('completed')} {mts(kv):.2f} MT/s wall={kv.get('wall')}s | completed | {'ok' if kv.get('completed') == '1' else 'FAIL'} |")
-    zl = [kv for k, kv in dev if k == "zexline"]
-    bad = [kv for kv in zl if "ERROR" in " ".join(kv.values()) or "ERROR" in kv.get("text", "")]
-    if bad:
+            print(f"| zex {kv.get('file')} | completed={kv.get('completed')} {mts(kv):.2f} MT/s wall={kv.get('wall')}s | completed | {'ok' if kv.get('completed') == '1' or any(k2 == 'zexsel' for k2, _ in dev) else 'FAIL'} |")
+    zl = [kv["_raw"] for k, kv in dev if k == "zexline"]
+    sel = [kv for k, kv in dev if k == "zexsel"]
+    ok_n = sum(1 for r in zl if " OK" in r or r.rstrip().endswith("OK"))
+    err_n = sum(1 for r in zl if "ERROR" in r)
+    if sel:
+        want = num(sel[0], "tests")
+        good = err_n == 0 and ok_n == want
+        print(f"| zex subset {sel[0].get('list')} | {ok_n} of {want} OK, {err_n} ERROR | all OK | {'ok' if good else 'FAIL'} |")
+        if not good:
+            fails.append("zex subset")
+    elif err_n:
         fails.append("zex ERROR lines")
     for k, kv in dev:
         if k != "ay" or "opened" in kv and kv["opened"] == "0":
