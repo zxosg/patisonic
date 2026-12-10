@@ -17,7 +17,6 @@
   "workdir": "src",
   "steps": [
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-Wall", "-Wno-non-virtual-dtor", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "aybench.cpp", "-o", "aybench.o"],
-    ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "z80.cpp", "-o", "z80.o"],
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "ay_file.cpp", "-o", "ay_file.o"],
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "ay_machine.cpp", "-o", "ay_machine.o"],
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "ay_player.cpp", "-o", "ay_player.o"],
@@ -25,9 +24,9 @@
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "audio_output.cpp", "-o", "audio_output.o"],
     ["arm-epoc-pe-g++", "-c", "-nostdinc", "-I", "{include}", "-march=armv4t", "-mapcs-32", "-mshort-load-bytes", "-msoft-float", "-O2", "-fno-builtin", "-fcheck-new", "-fvtable-thunks", "-D__SYMBIAN32__", "-D__PSISOFT32__", "-D__GCC32__", "-D__EPOC32__", "-D__MARM__", "-D__EXE__", "-DNDEBUG", "vtx_engine.cpp", "-o", "vtx_engine.o"],
     ["sh", "check.sh"],
-    ["arm-epoc-pe-ld", "-s", "-e", "_E32Startup", "--base-file", "aybench.bas", "-o", "aybench.pe", "aybench.o", "z80.o", "ay_file.o", "ay_machine.o", "ay_player.o", "ay38912.o", "audio_output.o", "vtx_engine.o", "{lib}/eexe.o", "{lib}/econs.lib", "{lib}/efsrv.lib", "{lib}/euser.lib"],
+    ["arm-epoc-pe-ld", "-s", "-e", "_E32Startup", "--base-file", "aybench.bas", "-o", "aybench.pe", "aybench.o", "ay_file.o", "ay_machine.o", "ay_player.o", "ay38912.o", "audio_output.o", "vtx_engine.o", "{lib}/eexe.o", "{lib}/econs.lib", "{lib}/efsrv.lib", "{lib}/euser.lib"],
     ["arm-epoc-pe-dlltool", "--as=arm-epoc-pe-as", "--base-file", "aybench.bas", "--output-exp", "aybench.exp"],
-    ["arm-epoc-pe-ld", "-s", "-e", "_E32Startup", "-Map", "aybench.map", "-o", "aybench.pe", "aybench.exp", "aybench.o", "z80.o", "ay_file.o", "ay_machine.o", "ay_player.o", "ay38912.o", "audio_output.o", "vtx_engine.o", "{lib}/eexe.o", "{lib}/econs.lib", "{lib}/efsrv.lib", "{lib}/euser.lib"],
+    ["arm-epoc-pe-ld", "-s", "-e", "_E32Startup", "-Map", "aybench.map", "-o", "aybench.pe", "aybench.exp", "aybench.o", "ay_file.o", "ay_machine.o", "ay_player.o", "ay38912.o", "audio_output.o", "vtx_engine.o", "{lib}/eexe.o", "{lib}/econs.lib", "{lib}/efsrv.lib", "{lib}/euser.lib"],
     ["petran", "aybench.pe", "AyBench.exe", "-nocall", "-uid1", "0x1000007a", "-uid2", "0", "-uid3", "0", "-heap", "262144", "4194304", "-stack", "16384"],
     ["wine", "{epocroot}/epoc32/tools/makesis.exe", "aybench.pkg", "aybench.sis"]
   ],

@@ -16,6 +16,7 @@ No algorithmic change is made.
 | P6 | non-static member initialisers (`prefixOpcode`, `ffIFF1`, `ffIFF2`, `pendingEI`, `activeNMI`, `modeINT`, `halted`, `pinReset`, four 256-byte flag tables) | error / would turn the tables into statics | initialisers removed; the same values are set at the start of the `Z80` constructor |
 | P7 | `virtual ~Z80operations() = default;` | virtual dtor makes GCC 3.0 emit a deleting variant | `protected:` non-virtual `~Z80operations() {}` |
 | P8 | `Z80::~Z80();` + `Z80::~Z80() = default;` | the out-of-line dtor references `__builtin_delete` (undefined symbol) | `~Z80() {}` inline in `z80.h`, definition removed from `z80.cpp` |
+| P9 | `Z80operations *Z80opsImpl` (virtual bus) | optional static bus: when `Z80_BUS_CLASS` is defined the core calls the integrator class directly (no vtable), so bodies inline | `z80.h` forward-declares the class; `z80.cpp` is compiled inside the integrator TU (`#include "z80.cpp"` in `ay_machine.cpp`). Without the macro output is the virtual core |
 
 Ownership rule (P7): `Z80operations` has a protected non-virtual destructor, so it cannot be deleted through a
 `Z80operations*`. The owner of a bus object destroys it through its concrete type, or keeps it on the stack/as a member.

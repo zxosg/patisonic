@@ -1,6 +1,7 @@
 #include "ay_machine.h"
 
-AyMachine::AyMachine() : head_(0), tail_(0), clock_(0), frames_(0), nextFrame_(0), frameStart_(0), period_(0),
+AyMachine::AyMachine() : head_(0), tail_(0), clock_(0), frames_(0), nextFrame_(kSpectrumCpuHz / kFramesPerSecond), frameStart_(0),
+                         period_(kSpectrumCpuHz / kFramesPerSecond),
                          haveFrame_(false), spectrum_(false), cpc_(false), beeper_(false), fastForward_(true), ayRegister_(0),
                          cpcLatch_(0), cpu_(this) {
     for (Word i = 0; i < 65536; ++i)
@@ -80,15 +81,6 @@ AyStatus AyMachine::load(const AyFile& file, Word songIndex, Word* warnings) {
     return kAyOk;
 }
 
-void AyMachine::syncFrame() {
-    while (static_cast<SignedWord>(clock_ - nextFrame_) >= 0) {
-        frameStart_ = nextFrame_;
-        nextFrame_ += period_;
-        haveFrame_ = true;
-        ++frames_;
-    }
-}
-
 bool AyMachine::runUntil(Word target) {
     while (static_cast<SignedWord>(target - clock_) > 0) {
         if (ringFull())
@@ -144,40 +136,7 @@ void AyMachine::ayWrite(Byte value) {
     head_ = (head_ + 1) & (kRingSize - 1);
 }
 
-uint8_t AyMachine::fetchOpcode(uint16_t address) {
-    uint8_t v = ram_[address];
-    clock_ += 4;
-    return v;
-}
-
-uint8_t AyMachine::peek8(uint16_t address) {
-    uint8_t v = ram_[address];
-    clock_ += 3;
-    return v;
-}
-
-void AyMachine::poke8(uint16_t address, uint8_t value) {
-    ram_[address] = value;
-    clock_ += 3;
-}
-
-uint16_t AyMachine::peek16(uint16_t address) {
-    uint8_t lo = peek8(address);
-    uint8_t hi = peek8(static_cast<uint16_t>(address + 1));
-    return static_cast<uint16_t>((hi << 8) | lo);
-}
-
-void AyMachine::poke16(uint16_t address, RegisterPair word) {
-    poke8(address, word.byte8.lo);
-    poke8(static_cast<uint16_t>(address + 1), word.byte8.hi);
-}
-
-uint8_t AyMachine::inPort(uint16_t) {
-    clock_ += 4;
-    return 0xFF; // keyboard/EAR read: "other values break some beeper tunes"; AY registers are not readable
-}
-
-void AyMachine::outPort(uint16_t port, uint8_t value) {
+void AyMachine::outPortSlow(uint16_t port, uint8_t value) {
     if ((port & 0xFF) == 0xFE && !cpc_) {
         Byte bit = value & 0x10;
         if (bit != (beeper_ ? 0x10 : 0)) {
@@ -215,18 +174,7 @@ void AyMachine::outPort(uint16_t port, uint8_t value) {
             }
         }
     }
-    clock_ += 4;
 }
 
-void AyMachine::addressOnBus(uint16_t, int32_t wstates) {
-    clock_ += static_cast<Word>(wstates);
-}
-
-void AyMachine::interruptHandlingTime(int32_t wstates) {
-    clock_ += static_cast<Word>(wstates);
-}
-
-bool AyMachine::isActiveINT() {
-    syncFrame();
-    return haveFrame_ && static_cast<Word>(clock_ - frameStart_) < kIntLength;
-}
+// The shared Z80 core is compiled here so that the AyMachine bus methods inline into it (see ay_machine.h).
+#include "z80.cpp"

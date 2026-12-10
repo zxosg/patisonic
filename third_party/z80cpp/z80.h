@@ -34,6 +34,10 @@ inline int Z80RegisterPairLayoutOk() {
 
 #include "z80operations.h"
 
+#ifdef Z80_BUS_CLASS
+class Z80_BUS_CLASS;
+#endif
+
 #define REG_B   regBC.byte8.hi
 #define REG_C   regBC.byte8.lo
 #define REG_BC  regBC.word
@@ -86,7 +90,11 @@ public:
         IM0, IM1, IM2
     };
 private:
+#ifdef Z80_BUS_CLASS
+    Z80_BUS_CLASS *Z80opsImpl;
+#else
     Z80operations *Z80opsImpl;
+#endif
     // Código de instrucción a ejecutar
     // Poner esta variable como local produce peor rendimiento
     // ZEXALL test: (local) 1:54 vs 1:47 (visitante)
@@ -218,7 +226,11 @@ private:
 
 public:
     // Constructor de la clase
+#ifdef Z80_BUS_CLASS
+    explicit Z80(Z80_BUS_CLASS *ops);
+#else
     explicit Z80(Z80operations *ops);
+#endif
     ~Z80() {}
 
     // Acceso a registros de 8 bits

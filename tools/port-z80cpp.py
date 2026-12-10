@@ -84,6 +84,19 @@ CTOR_NEW = """Z80::Z80(Z80operations *ops) {
 """
 
 
+STATIC_MEMBER = """#ifdef Z80_BUS_CLASS
+    Z80_BUS_CLASS *Z80opsImpl;
+#else
+    Z80operations *Z80opsImpl;
+#endif"""
+
+STATIC_CTOR = """#ifdef Z80_BUS_CLASS
+    explicit Z80(Z80_BUS_CLASS *ops);
+#else
+    explicit Z80(Z80operations *ops);
+#endif"""
+
+
 class PortError(Exception):
     pass
 
@@ -123,7 +136,12 @@ def port_header():
         t = sub(t, "bool %s = false;" % name, "bool %s;" % name, 1, "P6 " + name)
     # P8: inline destructor; GCC 3.0 emits an out-of-line deleting variant (-> __builtin_delete) otherwise
     t = sub(t, "    ~Z80();", "    ~Z80() {}", 1, "P8 dtor decl")
+    t = sub(t, '#include "z80operations.h"\n', '#include "z80operations.h"\n\n#ifdef Z80_BUS_CLASS\nclass Z80_BUS_CLASS;\n#endif\n', 1, "P9 forward declaration")
     t = sub(t, "IntMode modeINT = IntMode::IM0;", "IntMode modeINT;", 1, "P6 modeINT")
+    # P9: optional static bus. With Z80_BUS_CLASS defined the core calls that concrete class directly (non-virtual,
+    # inlinable); the class must provide the Z80operations methods and be complete where z80.cpp is compiled.
+    t = sub(t, "    Z80operations *Z80opsImpl;", STATIC_MEMBER, 1, "P9 member")
+    t = sub(t, "    explicit Z80(Z80operations *ops);", STATIC_CTOR, 1, "P9 ctor decl")
     for name in ("sz53n_addTable", "sz53pn_addTable", "sz53n_subTable", "sz53pn_subTable"):
         t = sub(t, "uint8_t %s[256] = {};" % name, "uint8_t %s[256];" % name, 1, "P6 " + name)
     return BANNER % "z80.h" + t
@@ -138,6 +156,8 @@ def port_source():
     t = sub(t, "IntMode::IM1", "IM1", 1, "P5 IM1")
     t = sub(t, "IntMode::IM2", "IM2", 2, "P5 IM2")
     t = sub(t, CTOR_OLD, CTOR_NEW, 1, "P6 constructor")
+    t = sub(t, "Z80::Z80(Z80operations *ops) {", "Z80::Z80(Z80_BUS_PTR ops) {", 1, "P9 ctor definition")
+    t = sub(t, '#include "z80.h"\n', '#include "z80.h"\n\n#ifndef Z80_BUS_CLASS\ntypedef Z80operations *Z80_BUS_PTR;\n#else\ntypedef Z80_BUS_CLASS *Z80_BUS_PTR;\n#endif\n', 1, "P9 pointer typedef")
     return BANNER % "z80.cpp" + t
 
 

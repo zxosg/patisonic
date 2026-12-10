@@ -4,7 +4,7 @@
 fail=0
 : > undef.txt
 : > sections.txt
-for o in aybench.o z80.o ay_file.o ay_machine.o ay_player.o ay38912.o audio_output.o vtx_engine.o; do
+for o in aybench.o ay_file.o ay_machine.o ay_player.o ay38912.o audio_output.o vtx_engine.o; do
     echo "== $o" >> undef.txt
     arm-epoc-pe-nm -u $o >> undef.txt
     echo "== $o" >> sections.txt

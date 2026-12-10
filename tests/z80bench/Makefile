@@ -4,7 +4,7 @@
 SRC=../../src
 Z80=../../third_party/z80cpp
 CXXFLAGS=-std=gnu++98 -Wall -Wextra -pedantic -Wno-long-long -O2 -I$(SRC) -I$(Z80) -I../ay
-SRCS=aybench.cpp $(SRC)/ay_file.cpp $(SRC)/ay_machine.cpp $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp $(SRC)/audio_output.cpp $(SRC)/vtx_engine.cpp $(Z80)/z80.cpp
+SRCS=aybench.cpp $(SRC)/ay_file.cpp $(SRC)/ay_machine.cpp $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp $(SRC)/audio_output.cpp $(SRC)/vtx_engine.cpp
 
 all: build/aybench
 build/aybench: $(SRCS) | build

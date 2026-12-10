@@ -93,42 +93,8 @@ struct Config {
 
 class Bench;
 
-// Flat 64 KB bus: base T-states only (fetch 4, memory 3, port 4), no contention. Same contract as the AY machine.
-class BenchBus : public Z80operations {
-public:
-    BenchBus() : t(0) { memset(ram, 0, sizeof ram); }
-    ~BenchBus() {}
-    virtual uint8_t fetchOpcode(uint16_t a) { t += 4; return ram[a]; }
-    virtual uint8_t peek8(uint16_t a) { t += 3; return ram[a]; }
-    virtual void poke8(uint16_t a, uint8_t v) { t += 3; ram[a] = v; }
-    virtual uint16_t peek16(uint16_t a) {
-        t += 6;
-        return uint16_t(ram[a] | (ram[uint16_t(a + 1)] << 8));
-    }
-    virtual void poke16(uint16_t a, RegisterPair w) {
-        t += 6;
-        ram[a] = w.byte8.lo;
-        ram[uint16_t(a + 1)] = w.byte8.hi;
-    }
-    virtual uint8_t inPort(uint16_t) { t += 4; return 0xFF; }
-    virtual void outPort(uint16_t, uint8_t) { t += 4; }
-    virtual void addressOnBus(uint16_t, int32_t w) { t += unsigned(w); }
-    virtual void interruptHandlingTime(int32_t w) { t += unsigned(w); }
-    virtual bool isActiveINT() { return false; }
-    Byte ram[65536];
-    unsigned t;
-};
-
-// CP/M shim for ZEXDOC/ZEXALL (BDOS 2 and 9 print, BDOS 0 or a fetch from 0 ends), as tests/z80/zex.cpp.
-class ZexBus : public BenchBus {
-public:
-    ZexBus() : cpu(0), owner(0), finish(false), n(0) {}
-    ~ZexBus() {}
-    virtual uint8_t fetchOpcode(uint16_t a);
-    void put(char c);
-    Z80* cpu;
-    Bench* owner;
-    bool finish;
+// The benchmarks drive the production AyMachine bus (static, inlined into the core) as a flat 64 KB machine.
+struct ZexText {
     char text[kLineMax];
     int n;
 };
@@ -158,6 +124,8 @@ private:
     void selfTest();
     void micro(const char* name);
     void zex(const char* file);
+    bool zexHook(AyMachine* bus, ZexText& out);
+    void zexPut(ZexText& out, char c, unsigned t);
     void selectTests(Byte* ram);
     void aySuite();
     void ayRender(const char* name, const Byte* data, unsigned size);
@@ -463,13 +431,14 @@ void Bench::selfTest() {
     l.kv("heap_free", heapFree()).kv("tickhz", tickHz_);
     emit(l);
     // A tiny program with a known result: LD A,5; ADD A,A; LD B,A; INC B; JR $ -> A=10 B=11 PC=5 after 16 steps.
-    BenchBus* bus = CreateBus<BenchBus>();
-    Z80* cpu = bus ? new (AllocBlock(sizeof(Z80))) Z80(bus) : 0;
+    AyMachine* bus = CreateBus<AyMachine>();
+    Z80* cpu = bus ? &bus->cpuForTest() : 0;
     unsigned pass = 0;
     if (cpu) {
         static const Byte prog[] = {0x3E, 0x05, 0x87, 0x47, 0x04, 0x18, 0xFE};
-        memcpy(bus->ram, prog, sizeof prog);
+        memcpy(bus->ramForTest(), prog, sizeof prog);
         cpu->reset();
+        bus->flatForTest();
         for (int i = 0; i < 16; ++i)
             cpu->execute();
         pass = cpu->getRegA() == 10 && cpu->getRegB() == 11 && cpu->getRegPC() == 5 ? 1 : 0;
@@ -477,32 +446,33 @@ void Bench::selfTest() {
     Line r;
     r.s("selftest_cpu").kv("pass", pass);
     emit(r);
-    DestroyBus(cpu);
     DestroyBus(bus);
 }
 
 void Bench::micro(const char* name) {
-    BenchBus* bus = CreateBus<BenchBus>();
-    Z80* cpu = bus ? new (AllocBlock(sizeof(Z80))) Z80(bus) : 0;
-    if (!cpu) { DestroyBus(bus); return; }
+    AyMachine* bus = CreateBus<AyMachine>();
+    if (!bus) return;
+    Z80* cpu = &bus->cpuForTest();
+    Byte* ram = bus->ramForTest();
     // nop: all-zero RAM. The other loops are assembled at 0 and jump back to 0.
     static const Byte alu[] = {0x3E, 0x12, 0x80, 0x04, 0xA9, 0x4F, 0xD6, 0x03, 0xE6, 0x7F, 0x67, 0x19, 0x1B,
                                0x32, 0x00, 0x90, 0x3A, 0x00, 0x90, 0xE5, 0xC1, 0xC3, 0x00, 0x00};
     static const Byte ldir[] = {0x21, 0x00, 0x80, 0x11, 0x00, 0x90, 0x01, 0x00, 0x10, 0xED, 0xB0, 0xC3, 0x00, 0x00};
-    if (!strcmp(name, "alu")) memcpy(bus->ram, alu, sizeof alu);
-    else if (!strcmp(name, "ldir")) memcpy(bus->ram, ldir, sizeof ldir);
-    else if (!strcmp(name, "halt")) bus->ram[0] = 0x76;
+    if (!strcmp(name, "alu")) memcpy(ram, alu, sizeof alu);
+    else if (!strcmp(name, "ldir")) memcpy(ram, ldir, sizeof ldir);
+    else if (!strcmp(name, "halt")) ram[0] = 0x76;
     cpu->reset();
     cpu->setRegSP(0xF000);
     const unsigned t0 = ticks(), w0 = wall();
     const unsigned limit = window_ * tickHz_;
-    unsigned lo = 0, giga = 0, last = bus->t, slices = 0;
+    unsigned lo = 0, giga = 0, last = bus->clock(), slices = 0;
     while (ticks() - t0 < limit && giga < 4 && !stopRequested()) {
-        const unsigned target = bus->t + 1000000u;
-        while (int(bus->t - target) < 0)
+        bus->flatForTest();
+        const unsigned target = bus->clock() + 1000000u;
+        while (int(bus->clock() - target) < 0)
             cpu->execute();
-        lo += bus->t - last;
-        last = bus->t;
+        lo += bus->clock() - last;
+        last = bus->clock();
         if (lo >= 1000000000u) { lo -= 1000000000u; ++giga; }
         ++slices;
     }
@@ -511,38 +481,39 @@ void Bench::micro(const char* name) {
     l.s("micro").ks("name", name).kv("tstates_g", giga).kv("tstates_lo", lo).kv("ticks", t1 - t0).kv("wall", w1 - w0);
     l.kv("tickhz", tickHz_).kh("pc", cpu->getRegPC()).kh("regs", unsigned(cpu->getRegAF()) << 16 | cpu->getRegHL());
     emit(l);
-    DestroyBus(cpu);
     DestroyBus(bus);
 }
 
-uint8_t ZexBus::fetchOpcode(uint16_t a) {
-    uint8_t op = BenchBus::fetchOpcode(a);
-    if (a == 0x0005) {
-        switch (cpu->getRegC()) {
-        case 0: finish = true; break;
-        case 2: put(char(cpu->getRegE())); break;
+// CP/M shim for ZEXDOC/ZEXALL, as tests/z80/zex.cpp: BDOS 2 and 9 print, BDOS 0 or reaching address 0 ends.
+// Returns true when the program has finished. Called with PC at the instruction about to be fetched.
+bool Bench::zexHook(AyMachine* bus, ZexText& out) {
+    Z80& cpu = bus->cpuForTest();
+    const Byte* ram = bus->ram();
+    const unsigned pc = cpu.getRegPC();
+    if (pc == 0x0005) {
+        switch (cpu.getRegC()) {
+        case 0: return true;
+        case 2: zexPut(out, char(cpu.getRegE()), bus->clock()); break;
         case 9: {
-            uint16_t p = cpu->getRegDE();
-            while (ram[p] != '$') put(char(ram[p++]));
+            uint16_t p = cpu.getRegDE();
+            while (ram[p] != '$') zexPut(out, char(ram[p++]), bus->clock());
             break;
         }
-        default: finish = true;
+        default: return true;
         }
     }
-    if (a == 0x0000)
-        finish = true;
-    return op;
+    return pc == 0x0000;
 }
 
-void ZexBus::put(char c) {
+void Bench::zexPut(ZexText& out, char c, unsigned t) {
     if (c == '\r')
         return;
     if (c == '\n') {
-        text[n] = 0;
-        owner->zexLine(text, t);
-        n = 0;
-    } else if (n < kLineMax - 1) {
-        text[n++] = c;
+        out.text[out.n] = 0;
+        zexLine(out.text, t);
+        out.n = 0;
+    } else if (out.n < kLineMax - 1) {
+        out.text[out.n++] = c;
     }
 }
 
@@ -608,33 +579,38 @@ void Bench::zex(const char* file) {
         emit(l);
         return;
     }
-    ZexBus* bus = CreateBus<ZexBus>();
-    Z80* cpu = bus ? new (AllocBlock(sizeof(Z80))) Z80(bus) : 0;
-    if (!cpu) { DestroyBus(bus); FreeBuffer(image); return; }
-    memcpy(&bus->ram[0x100], image, size);
+    AyMachine* bus = CreateBus<AyMachine>();
+    if (!bus) { FreeBuffer(image); return; }
+    Z80* cpu = &bus->cpuForTest();
+    Byte* ram = bus->ramForTest();
+    memcpy(&ram[0x100], image, size);
     FreeBuffer(image);
-    selectTests(bus->ram);
-    bus->cpu = cpu;
-    bus->owner = this;
+    selectTests(ram);
     cpu->reset();
     cpu->setRegPC(0x0100);
-    bus->ram[5] = 0xC9;
+    ram[5] = 0xC9;
+    ZexText out;
+    out.n = 0;
+    bool finish = false;
     zexStartTicks_ = ticks();
     const unsigned w0 = wall();
-    unsigned lo = 0, giga = 0, last = bus->t;
-    while (!bus->finish && !stopRequested()) {
-        const unsigned target = bus->t + 1000000u;
-        while (!bus->finish && int(bus->t - target) < 0)
-            cpu->execute();
-        lo += bus->t - last;
-        last = bus->t;
+    unsigned lo = 0, giga = 0, last = bus->clock();
+    while (!finish && !stopRequested()) {
+        bus->flatForTest();
+        const unsigned target = bus->clock() + 1000000u;
+        while (!finish && int(bus->clock() - target) < 0) {
+            finish = zexHook(bus, out);
+            if (!finish)
+                cpu->execute();
+        }
+        lo += bus->clock() - last;
+        last = bus->clock();
         while (lo >= 1000000000u) { lo -= 1000000000u; ++giga; }
     }
     Line l;
-    l.s("zex").ks("file", file).kv("completed", bus->finish ? 1 : 0).kv("tstates_g", giga).kv("tstates_lo", lo);
+    l.s("zex").ks("file", file).kv("completed", finish ? 1 : 0).kv("tstates_g", giga).kv("tstates_lo", lo);
     l.kv("ticks", ticks() - zexStartTicks_).kv("wall", wall() - w0).kv("tickhz", tickHz_);
     emit(l);
-    DestroyBus(cpu);
     DestroyBus(bus);
 }
 
@@ -733,6 +709,7 @@ void Bench::readConfigDefault() {
 #ifdef __EPOC32__
     readConfig("C:\\ayz80\\aybench.cfg");
     readConfig("C:\\ayz80\\run.cfg"); // optional override; psion device put cannot overwrite aybench.cfg
+    readConfig("C:\\ayz80\\run4.cfg"); // second override, for runs that need a different config
 #endif
 }
 

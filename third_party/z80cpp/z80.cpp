@@ -10,8 +10,14 @@
 
 #include "z80.h"
 
+#ifndef Z80_BUS_CLASS
+typedef Z80operations *Z80_BUS_PTR;
+#else
+typedef Z80_BUS_CLASS *Z80_BUS_PTR;
+#endif
+
 // Constructor de la clase
-Z80::Z80(Z80operations *ops) {
+Z80::Z80(Z80_BUS_PTR ops) {
 
     bool evenBits;
 

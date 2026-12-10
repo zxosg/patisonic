@@ -2,7 +2,7 @@
 SRC=../../src
 Z80=../../third_party/z80cpp
 CXXFLAGS=-std=gnu++98 -Wall -Wextra -pedantic -Wno-long-long -O2 -I$(SRC) -I$(Z80)
-SRCS=$(SRC)/ay_file.cpp $(SRC)/ay_machine.cpp $(Z80)/z80.cpp
+SRCS=$(SRC)/ay_file.cpp $(SRC)/ay_machine.cpp
 CORPUS?=
 
 all: build/test_ay build/ay_trace build/test_player

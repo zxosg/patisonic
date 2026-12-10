@@ -42,7 +42,6 @@
   "compile": {
     "units": [
       "ay38912",
-      "z80",
       "ay_file",
       "ay_machine",
       "ay_player",
@@ -87,7 +86,6 @@
         "playback.o",
         "vtx_engine.o",
         "ay38912.o",
-        "z80.o",
         "ay_file.o",
         "ay_machine.o",
         "ay_player.o",

@@ -1113,3 +1113,16 @@ Temporary probes lived under `/tmp/gccprobe` and were never added to the reposit
 * ZXAYEMUL file format description (Project AY)
 * Z80 test material: ZEXDOC/ZEXALL (Frank Cringle / Yaze, with Ian Bartholomew / J.G. Harston adaptations), SingleStepTests/z80 (MIT), Fuse z80 test vectors, Patrik Rak's z80test
 * psion-toolchain: `docs/build-guide.md`, `docs/verification-status.md`, `docs/plp-guide.md`, `examples/patisonic/.psioncfg`
+
+## Q14 optimisation: static bus (Q9 resolved)
+
+Decision (user): optimise with C++-level changes only. Done: port patch P9 (`Z80_BUS_CLASS`), `AyMachine` no longer derives from `Z80operations`, bus callbacks inline, `z80.cpp` is unity-included in `ay_machine.cpp` (no separate `z80.o`; build lists updated). AyBench now drives `AyMachine` (ZEXDOC/micro via test accessors). The pristine virtual core is still gated by `tools/z80-gate`.
+
+Host verification: `tests/ay` 36 checks pass, golden hash unchanged; `tests/z80 quick` (diff, contention) pass; `port-z80cpp.py --check` identical; ZEXDOC 67/67 OK; all 9 AY hashes match. Note ZEXDOC total T-states is 4 lower (fetch at address 0 no longer executed).
+
+| Host ms per 30 s | before | after |
+|---|---|---|
+| aac46e38 | 217 | 127 |
+| 192cf5f5 | 244 | 139 |
+
+Host speed-up ≈1.75x. Device: ER5 build is clean (0 warnings, `check.sh` passes) as `AyBench4.exe` + `run4.cfg` (micro + AY only), but the device was unreachable (`no EPOC device connected`) so it is NOT yet run. Expectation: ≈1.75x gives about 44% (aac46e38) and 55% (192cf5f5) — likely still above the 35% budget. Decision needed after the device run: accept, or Phase 7 idle-loop detection / further C++ hot-path work.
