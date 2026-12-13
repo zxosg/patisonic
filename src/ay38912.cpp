@@ -14,6 +14,17 @@ const Pcm16 Amplitude[16] = {
     0, 41, 59, 86, 126, 186, 264, 440,
     519, 840, 1197, 1527, 2042, 2602, 3300, KPsgVoiceAmplitude
 };
+// YM2149 data derived from Peter Sovietov’s Ayumi (MIT), see docs/PSG_MODELS.md.
+const Pcm16 YmEnvelopeDac[32] = {
+    0, 0, 19, 32, 45, 57, 70, 82,
+    100, 122, 144, 165, 199, 239, 279, 319,
+    379, 455, 531, 608, 724, 867, 1009, 1151,
+    1367, 1640, 1914, 2189, 2602, 3105, 3604, 4096
+};
+const Pcm16 YmFixedDac[16] = {
+    0, 32, 57, 82, 122, 165, 239, 319,
+    455, 608, 867, 1151, 1640, 2189, 3105, 4096
+};
 Word phaseStep(Word clock, Word sampleRate,
                         Word divider, Word period) {
     if (period == 0) period = 1;
@@ -26,6 +37,8 @@ Word phaseStep(Word clock, Word sampleRate,
 
 void Ay38912::reset(Word clockHz, Word sampleRate, PsgChip chip) {
     config_ = resolvePsg(PsgPreferences(), PsgSource(clockHz ? clockHz : 1773400, chip));
+    fixedDac_ = chip == KPsgChipYm2149 ? YmFixedDac : Amplitude;
+    envelopeDac_ = chip == KPsgChipYm2149 ? YmEnvelopeDac : Amplitude;
     gainStep_ = sampleRate >= 16000 ? 1 : 2;
     clockHz_ = clockHz ? clockHz : 1773400;
     sampleRate_ = (sampleRate ? sampleRate : 22050) * kOversample;
@@ -157,7 +170,8 @@ SignedWord Ay38912::renderTick() {
         const Byte level = levelOverride_[channel] >= 0
             ? static_cast<Byte>(levelOverride_[channel] & 0x0f)
             : ((volume & 0x10) != 0 ? envelopeLevel_ : volume & 0x0f);
-        const SignedWord amplitude = Amplitude[level];
+        const bool envelope = levelOverride_[channel] < 0 && (volume & 0x10) != 0;
+        const SignedWord amplitude = (envelope ? envelopeDac_ : fixedDac_)[level];
         if (amplitude != 0)
             mixed += tone && noise
                 ? ((mixer & (1u << channel)) == 0 && ultrasonic ? amplitude / 2 : amplitude)

@@ -251,6 +251,32 @@ static void testDeviceContract() {
     CHECK(ramp.apply(256, 1) == 84);
 }
 
+struct PsgTestAccess {
+    static const Pcm16* fixed(const Ay38912& psg) { return psg.fixedDac_; }
+    static const Pcm16* envelope(const Ay38912& psg) { return psg.envelopeDac_; }
+    static AudioSample tick(Ay38912& psg) { return psg.renderTick(); }
+};
+
+static void testPsgDacs() {
+    const Pcm16 ay[] = {0,41,59,86,126,186,264,440,519,840,1197,1527,2042,2602,3300,4096};
+    const Pcm16 ym[] = {0,0,19,32,45,57,70,82,100,122,144,165,199,239,279,319,
+                        379,455,531,608,724,867,1009,1151,1367,1640,1914,2189,2602,3105,3604,4096};
+    for (int chip = KPsgChipAy; chip <= KPsgChipYm2149; ++chip) {
+        Ay38912 psg;
+        psg.reset(2000000, 8000, static_cast<PsgChip>(chip));
+        const bool yamaha = chip == KPsgChipYm2149;
+        Byte r[14] = {0}; r[7] = 0xff;
+        for (unsigned v = 0; v < 16; ++v) {
+            r[8] = static_cast<Byte>(v);
+            psg.writeRegisters(r);
+            CHECK(PsgTestAccess::fixed(psg)[v] == (yamaha ? ym[2*v+1] : ay[v]));
+            CHECK(PsgTestAccess::tick(psg) == PsgTestAccess::fixed(psg)[v]);
+        }
+        for (unsigned v = 0; v < (yamaha ? 32u : 16u); ++v)
+            CHECK(PsgTestAccess::envelope(psg)[v] == (yamaha ? ym[v] : ay[v]));
+    }
+}
+
 static void testPsgResolution() {
     PsgPreferences preferences;
     const PsgSource vtx(1987654, KPsgChipYm2149);
@@ -413,6 +439,7 @@ int main(int argc, char** argv) {
     testMasterGain();
     testDeviceContract();
     testMixerProfiles();
+    testPsgDacs();
     testPsgResolution();
     testVtxChipMetadata();
     testRegisterPlaybackEquivalence();

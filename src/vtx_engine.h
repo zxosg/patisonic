@@ -59,10 +59,13 @@ public:
     AudioSample renderSample();
 
 private:
+    friend struct PsgTestAccess;
     void restartEnvelope(Byte shape);
     void updateSteps();
     SignedWord renderTick();
     PsgConfiguration config_;
+    const Pcm16* fixedDac_;
+    const Pcm16* envelopeDac_;
     GainRamp gain_;
     unsigned gainStep_;
     Word clockHz_;
