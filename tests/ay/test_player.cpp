@@ -465,6 +465,40 @@ static void testRegisterPlaybackEquivalence() {
     CHECK(matches && ay.psg().gain().current() == 0);
 }
 
+static void testRegisterDumpRetrigger() {
+    PsgPreferences preferences;
+    preferences.requested = KPsgChipYm2149;
+    Byte rows[28] = {0};
+    rows[7] = rows[21] = 0xff;
+    rows[8] = rows[22] = 0x10;
+    rows[11] = rows[25] = 74;
+    rows[13] = 8;
+    for (unsigned repeat = 0; repeat < 2; ++repeat) {
+        rows[27] = repeat ? 8 : 0xff;
+        Byte planar[28];
+        for (unsigned reg = 0; reg < 14; ++reg) {
+            planar[2 * reg] = rows[reg];
+            planar[2 * reg + 1] = rows[reg + 14];
+        }
+        VtxHeader header = {};
+        header.chip = KPsgChipYm2149;
+        header.clock = 2000000;
+        header.rate = 50;
+        header.registerBytes = sizeof planar;
+        const RegisterTrack track = {rows, 2, 50, 14, header.clock, false};
+        VtxPlayer vtx(header, planar, 8000);
+        VtxPlayer ym(track, 8000, 0, preferences);
+        bool equal = true;
+        for (unsigned i = 0; i < 160; ++i) {
+            AudioSample a, b;
+            if (!vtx.next(a) || !ym.next(b) || a != b) { equal = false; break; }
+        }
+        CHECK(equal);
+        CHECK(PsgTestAccess::envelopeLevel(vtx.psg()) == (repeat ? 31u : 28u));
+        CHECK(PsgTestAccess::envelopeLevel(ym.psg()) == (repeat ? 31u : 28u));
+    }
+}
+
 static bool readFilterPeak(void* context, AudioSample& sample) {
     // At output 16, align a full-scale sample with every signed FIR tap.
     static const int taps[7] = {13, -73, 233, -587, 1314, -2953, 10244};
@@ -566,6 +600,7 @@ int main(int argc, char** argv) {
     testPsgClockDoesNotChangeBeeper();
     testVtxChipMetadata();
     testRegisterPlaybackEquivalence();
+    testRegisterDumpRetrigger();
     testFilterPeak();
     testModOutputUnchanged();
     static Byte f[512]; Word n = buildSynthetic(f, true);
