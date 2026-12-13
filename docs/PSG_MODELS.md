@@ -52,3 +52,5 @@ A separate test copy used the real player and settings code with an isolated set
 | Executable `.ay`, shared envelope with ULA beeper | YM2149, 1,000,000 Hz | 8 ticks | 0 |
 
 These are playback and configuration diagnostics. Listener confirmation, individual buffer underrun detection, and physical Series 5 checks remain open. The YM6 fixture exercises hardware envelopes and R13 retriggering; unsupported MFP timer emulation remains outside this phase.
+
+The netBook also completed a 35-second period-one YM2149 envelope stress run with all three PSG voices, an active Z80 and ULA beeper, and a 1 MHz PSG override. At 30 seconds the audio heap was 3,104 bytes free, minimum and largest block all equal. Worst render and driver wait were 8 and 2 ticks. It returned zero without a driver timeout. This log does not count individual underruns.
