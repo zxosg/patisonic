@@ -56,3 +56,4 @@ enum TPlayerCommand
 
 #define KPlaylistDrive 112
 #define KPlaylistFolder 113
+#define KPlaylistClear 114

@@ -186,6 +186,7 @@ private:
     void SearchPlaylistL();
     void DynInitMenuPaneL(TInt aResourceId, CEikMenuPane* aPane);
     void RemovePlaylistEntry(TInt aIndex);
+    void ClearPlaylistL();
     void AppendPlaylistL(TBool aFolder);
     void PlaylistFileL(TBool aSave);
     TBuf<64> iPlaylistSearch;
@@ -1489,6 +1490,7 @@ private:
         }
     TBool OkToExitL(TInt button)
         {
+        if (button == KPlaylistClear && !iQueue.Count()) return EFalse;
         const TInt row = List()->CurrentItemIndex();
         iVisibleRow = row;
         iTopRow = List()->TopItemIndex();
@@ -1622,6 +1624,7 @@ void CMusicUi::EditPlaylistL()
                 SelectTrack(selection);
                 return;
             case KPlaylistDelete: RemovePlaylistEntry(selection); break;
+            case KPlaylistClear: ClearPlaylistL(); break;
             case KPlaylistAddFolder:
                 {
                 const TInt oldCount = iQueue->Count();
@@ -1678,6 +1681,22 @@ void CMusicUi::RemovePlaylistEntry(TInt index)
         iQueueIndex = Min(index, iQueue->Count() - 1);
         iTrack.Copy(iQueue->At(iQueueIndex));
         }
+    if (!Active()) iStatus.Copy(_L("Ready"));
+    }
+
+void CMusicUi::ClearPlaylistL()
+    {
+    CEikDialog* confirm = new(ELeave) CEikDialog;
+    if (!confirm->ExecuteLD(R_PLAYLIST_CLEAR)) return;
+
+    iNavigateOnStop = EFalse;
+    Stop();
+    iQueue->Reset();
+    ResetPlaylistPosition();
+    iQueueIndex = 0;
+    iTrack.Zero();
+    iState.iElapsedSeconds = 0;
+    iState.iTotalSeconds = -1;
     if (!Active()) iStatus.Copy(_L("Ready"));
     }
 

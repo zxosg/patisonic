@@ -156,10 +156,19 @@ RESOURCE DLG_BUTTONS r_playlist_buttons
         DLG_BUTTON { id = KPlaylistAddFolder; button = CMBUT { txt = "Add folder"; }; },
         DLG_BUTTON { id = KPlaylistAddFile; button = CMBUT { txt = "Add file"; }; },
         DLG_BUTTON { id = KPlaylistDelete; button = CMBUT { txt = "Delete"; }; hotkey = 127; flags = 3; },
+        DLG_BUTTON { id = KPlaylistClear; button = CMBUT { txt = "Clear"; }; },
         DLG_BUTTON { id = KPlaylistSearch; button = CMBUT { txt = "Search"; }; },
         DLG_BUTTON { id = EEikBidCancel; button = CMBUT { txt = "Cancel"; }; hotkey = 27; flags = 3; },
         DLG_BUTTON { id = EEikBidOk; button = CMBUT { txt = "OK"; }; hotkey = 13; flags = 3; }
         };
+    }
+
+RESOURCE DIALOG r_playlist_clear
+    {
+    flags = EEikDialogFlagWait;
+    title = "Clear playlist";
+    buttons = R_EIK_BUTTONS_CANCEL_OK;
+    items = { DLG_LINE { type = EEikCtLabel; id = 1; control = LABEL { txt = "Remove all tracks from the playlist?"; }; } };
     }
 
 RESOURCE DIALOG r_playlist_search
