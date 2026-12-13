@@ -206,7 +206,7 @@ RESOURCE DIALOG r_patisonic_about
     buttons = R_EIK_BUTTONS_CONTINUE;
     items =
         {
-        DLG_LINE { type=EEikCtLabel; id=1; control=LABEL { txt="PatiSonic 0.4.8"; }; },
+        DLG_LINE { type=EEikCtLabel; id=1; control=LABEL { txt="PatiSonic 0.5.0"; }; },
         DLG_LINE { type=EEikCtLabel; id=2; control=LABEL { txt="Omega / Patisoners 2026"; }; },
         DLG_LINE { type=EEikCtLabel; id=3; control=LABEL { txt="github.com/zxosg/patisonic"; }; }
         };

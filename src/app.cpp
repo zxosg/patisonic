@@ -1417,6 +1417,7 @@ private:
             CEikScrollBarFrame::EOff, CEikScrollBarFrame::EAuto);
         if (MdcaCount())
             {
+            list->HandleItemAdditionL();
             TInt row = 0;
             while (row + 1 < MdcaCount() && iRows.At(row) != iSelection) ++row;
             if (iVisibleRow >= 0)
@@ -1621,7 +1622,17 @@ void CMusicUi::EditPlaylistL()
                 SelectTrack(selection);
                 return;
             case KPlaylistDelete: RemovePlaylistEntry(selection); break;
-            case KPlaylistAddFolder: AppendPlaylistL(ETrue); break;
+            case KPlaylistAddFolder:
+                {
+                const TInt oldCount = iQueue->Count();
+                AppendPlaylistL(ETrue);
+                if (iQueue->Count() > oldCount)
+                    {
+                    iPlaylistSearch.Zero();
+                    visibleRow = topRow = -1;
+                    }
+                break;
+                }
             case KPlaylistAddFile: AppendPlaylistL(EFalse); break;
             case KPlaylistSearch:
                 {

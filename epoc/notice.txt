@@ -1,4 +1,4 @@
-PatiSonic 0.4.8 - Omega / Patisoners 2026
+PatiSonic 0.5.0 - Omega / Patisoners 2026
 
 This binary includes a Z80 core under the GNU General Public License,
 version 3 (GPL-3.0), and is distributed under GPL-3.0 with NO WARRANTY.
