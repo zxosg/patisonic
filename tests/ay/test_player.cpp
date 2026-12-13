@@ -371,6 +371,49 @@ static void testPsgResolution() {
     CHECK(resolvePsg(preferences, PsgSource(1773400, KPsgChipUnknown, KPsgChipAy, KPsgMachine)).effective == KPsgChipAy);
 }
 
+static void testPsgPlaybackSnapshot() {
+    const SavedPsgPreferences bad = {9, 0, 99};
+    const PsgPreferences defaults = restorePsgPreferences(bad);
+    CHECK(defaults.requested == KPsgChipUnknown && defaults.fallback == KPsgChipAy && defaults.clock == KPsgClockAuto);
+    const SavedPsgPreferences saved = {KPsgChipYm2149, KPsgChipYm2149, KPsgClockMsx};
+    PsgPreferences pending = restorePsgPreferences(saved);
+    const PsgPreferences playback = pending;
+    pending.requested = KPsgChipAy;
+    pending.clock = KPsgClockCpc;
+    const unsigned active = psgStatusWord(resolvePsg(playback, PsgSource(2000123, KPsgChipAy)));
+    CHECK(psgStatusChip(active) == KPsgChipYm2149 && psgStatusClock(active) == 1789773);
+    CHECK(psgStatusReason(active) == KPsgOverride && psgStatusClockOverridden(active));
+    CHECK(resolvePsg(pending, PsgSource(2000123)).clockHz == 1000000);
+}
+
+static void testPsgClockDoesNotChangeBeeper() {
+    Byte file[512];
+    const Word size = buildSynthetic(file, false);
+    const Byte init[] = {0xaf, 0xee, 0x10, 0xd3, 0xfe, 0x18, 0xfa};
+    memcpy(file + 0x80, init, sizeof init);
+    static AyPlayer original, overridden;
+    PsgPreferences preferences;
+    preferences.requested = KPsgChipYm2149;
+    preferences.clock = KPsgClockAtari;
+    for (unsigned rate = 8000; rate <= 16000; rate *= 2) {
+        CHECK(original.open(file, size, rate, 0));
+        CHECK(overridden.open(file, size, rate, 0, kAyDefaultSong, preferences));
+        bool agrees = true;
+        for (unsigned i = 0; i < rate / 4; ++i) {
+            AudioSample a, b;
+            if (!original.next(a) || !overridden.next(b) || a != b ||
+                original.machine().clock() != overridden.machine().clock() ||
+                original.machine().frames() != overridden.machine().frames() ||
+                original.machine().cpu().getRegR() != overridden.machine().cpu().getRegR()) {
+                agrees = false;
+                break;
+            }
+        }
+        CHECK(agrees && original.machine().beeperActive());
+        CHECK(overridden.psg().configuration().clockHz == 2000000 && overridden.psg().chip() == KPsgChipYm2149);
+    }
+}
+
 static void testVtxChipMetadata() {
     Byte file[22] = {0};
     file[0] = 'a'; file[1] = 'y';
@@ -519,6 +562,8 @@ int main(int argc, char** argv) {
     testPsgDacs();
     testPsgEnvelope();
     testPsgResolution();
+    testPsgPlaybackSnapshot();
+    testPsgClockDoesNotChangeBeeper();
     testVtxChipMetadata();
     testRegisterPlaybackEquivalence();
     testFilterPeak();

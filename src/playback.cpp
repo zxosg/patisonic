@@ -57,6 +57,32 @@ static void SetDriverReferenceVolume(RDevSound& sound, TSoundCaps& caps, RFile& 
     Checkpoint(log, line);
     }
 
+static TPtrC8 ChipName(PsgChip chip)
+    {
+    if (chip == KPsgChipYm2149) return _L8("YM2149");
+    if (chip == KPsgChipAy) return _L8("AY-3-8910/8912");
+    return _L8("unknown");
+    }
+
+static void PublishPsg(RFile& log, TPlayback& state, const Ay38912& psg)
+    {
+    const PsgConfiguration& config = psg.configuration();
+    const TUint status = psgStatusWord(config);
+    if (state.iActivePsg == status) return;
+    state.iActivePsg = status;
+    const TPtrC8 reasons[] = {_L8("override"), _L8("metadata"), _L8("machine"),
+                            _L8("convention"), _L8("fallback")};
+    const TPtrC8 chip = ChipName(config.effective);
+    const TPtrC8 requested = config.requested == KPsgChipUnknown ? _L8("auto") : ChipName(config.requested);
+    const TPtrC8 detected = ChipName(config.detected);
+    const TPtrC8 inferred = ChipName(config.inferred);
+    const TPtrC8 clock = config.clockOverridden ? _L8("override") : _L8("auto");
+    TBuf8<160> line;
+    line.Format(_L8("PSG %S | %u Hz (%S) | %S; requested %S; detected %S; inferred %S\r\n"),
+                &chip, config.clockHz, &clock, &reasons[config.reason], &requested, &detected, &inferred);
+    Checkpoint(log, line);
+    }
+
 static TInt PlayTrack(RFile& log, void* player, NextSample next,
                       TPlayback& state, TInt chunkLimit = 0, Ay38912* psg = 0, GainRamp* beeper = 0)
     {
@@ -104,7 +130,11 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
 
     Checkpoint(log, state.iFiltered ? _L8("Filtered audio\r\n") : _L8("Direct audio\r\n"));
     AudioOutput output(player, next, state.iFiltered, gainForPercent(state.Percent()));
-    if (psg) psg->gain().reset(gainForPercent(state.iAyVolume));
+    if (psg)
+        {
+        psg->gain().reset(gainForPercent(state.iAyVolume));
+        PublishPsg(log, state, *psg);
+        }
     if (beeper) beeper->reset(gainForPercent(state.iBeeperVolume));
     TInt chunk = 0;
     TInt largestBlock = 0;
@@ -137,6 +167,7 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
         const TUint render = waitStart - renderStart;
         if (render > longestRender)
             longestRender = render;
+        if (psg) PublishPsg(log, state, *psg);
         ++chunk;
         state.iElapsedSeconds = (chunk * 50) / 1000;
         TRequestStatus playback, deadline;
@@ -254,7 +285,7 @@ static TInt PlayVtx(RFile& log, const TDesC8& input, TPlayback& state)
     if (decodeVtx(header, registers))
         {
         Checkpoint(log, _L8("Initializing AY renderer\r\n"));
-        VtxPlayer player(header, registers, state.Rate(), state.iChannelLevel);
+        VtxPlayer player(header, registers, state.Rate(), state.iChannelLevel, state.iPsgPreferences);
         Checkpoint(log, _L8("Starting sound driver\r\n"));
         error = PlayPsgTrack(log, player, state);
         Checkpoint(log, _L8("Sound driver returned\r\n"));
@@ -292,7 +323,7 @@ static TInt PlayYm(RFile& log, const TDesC8& input, TPlayback& state)
         {
         state.iTotalSeconds = track.rate ?
             (track.frames + track.rate / 2) / track.rate : -1;
-        VtxPlayer player(track, state.Rate(), state.iChannelLevel);
+        VtxPlayer player(track, state.Rate(), state.iChannelLevel, state.iPsgPreferences);
         error = PlayPsgTrack(log, player, state);
         }
     else
@@ -308,7 +339,7 @@ static TInt PlayPt3(RFile& log, const TDesC8& input, TPlayback& state)
     Pt3Module module;
     if (!module.parse(input.Ptr(), input.Length()))
         return KErrCorrupt;
-    Pt3Player player(module, state.Rate(), state.iChannelLevel);
+    Pt3Player player(module, state.Rate(), state.iChannelLevel, state.iPsgPreferences);
     const TInt error = PlayPsgTrack(log, player, state);
     return (error == KErrNone && player.failed()) ? KErrCorrupt : error;
     }
@@ -335,7 +366,7 @@ static TInt PlaySqt(RFile& log, const TDesC8& input, TPlayback& state)
     SqtModule module;
     if (!module.open(input.Ptr(), input.Length()))
         return KErrCorrupt;
-    SqtPlayer player(module, state.Rate(), state.iChannelLevel);
+    SqtPlayer player(module, state.Rate(), state.iChannelLevel, state.iPsgPreferences);
     return PlayPsgTrack(log, player, state, 20 * 60 * 10);
     }
 
@@ -343,7 +374,7 @@ static TInt PlayStc(RFile& log, const TDesC8& input, TPlayback& state)
     {
     Checkpoint(log, _L8("Parsing Sound Tracker STC\r\n"));
     StcPlayer player;
-    if (!player.open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel))
+    if (!player.open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel, state.iPsgPreferences))
         return KErrCorrupt;
     const TInt error = PlayPsgTrack(log, player, state);
     return error == KErrNone && player.failed() ? KErrCorrupt : error;
@@ -361,7 +392,7 @@ static TInt PlayAy(RFile& log, const TDesC8& input, TPlayback& state)
     const TInt song = TrackSong(state.iPath);
     TInt error = KErrCorrupt;
     if (player->open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel,
-                     song ? Word(song - 1) : kAyDefaultSong))
+                     song ? Word(song - 1) : kAyDefaultSong, state.iPsgPreferences))
         {
         state.iTotalSeconds = player->lengthFrames() ? (player->lengthFrames() + 25) / 50 : -1;
         error = PlayPsgTrack(log, *player, state, 0, &player->beeperGain());

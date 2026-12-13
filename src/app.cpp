@@ -175,6 +175,7 @@ private:
     TBool LoadTrackL(const TDesC& aPath);
     void LoadSettings();
     void SaveSettings();
+    void ShowPsgProperties();
     void RestorePlaylistL(RFile& aFile);
     TInt SavePlaylist(RFile& aFile) const;
     void ResetPlaylistPosition();
@@ -212,6 +213,7 @@ private:
     TFileName iPendingOpen;
     RThread iThread;
     TPlayback iState;
+    PsgPreferences iPendingPsg;
     TFileName iTrack;
     TBuf<96> iStatus;
     };
@@ -1106,7 +1108,7 @@ void CMusicUi::LoadSettings()
         return;
         }
     const TPlayerSettings& settings = data();
-    if (settings.iVersion < 1 || settings.iVersion > 5 ||
+    if (settings.iVersion < 1 || settings.iVersion > 6 ||
         settings.iLength < 0 || settings.iLength > 256)
         {
         CleanupStack::PopAndDestroy();
@@ -1121,6 +1123,16 @@ void CMusicUi::LoadSettings()
             return;
             }
         iState.SetMix(restoreMixerLevels(mix()));
+        }
+    if (settings.iVersion >= 6)
+        {
+        TPckgBuf<SavedPsgPreferences> psg;
+        if (file.Read(psg) != KErrNone || psg.Length() != sizeof(SavedPsgPreferences))
+            {
+            CleanupStack::PopAndDestroy();
+            return;
+            }
+        iPendingPsg = restorePsgPreferences(psg());
         }
     if (settings.iVersion == 1)
         {
@@ -1168,7 +1180,7 @@ void CMusicUi::SaveSettings()
     TPckgBuf<TPlayerSettings> data;
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
-    settings.iVersion = 5;
+    settings.iVersion = 6;
     settings.iVolume = iState.iVolume;
     settings.iFiltered = iState.iFiltered;
     settings.iShuffle = (iShuffle ? 1 : 0) | (iAlwaysOnTop ? 2 : 0);
@@ -1184,6 +1196,11 @@ void CMusicUi::SaveSettings()
     mix() = iState.Mix();
     TInt error = file.Write(data);
     if (error == KErrNone) error = file.Write(mix);
+    TPckgBuf<SavedPsgPreferences> psg;
+    psg().requested = iPendingPsg.requested;
+    psg().fallback = iPendingPsg.fallback;
+    psg().clock = iPendingPsg.clock;
+    if (error == KErrNone) error = file.Write(psg);
     if (error == KErrNone) error = SavePlaylist(file);
     if (error == KErrNone) error = file.Flush();
     file.Close();
@@ -1289,6 +1306,8 @@ void CMusicUi::StartTrack()
     iState.iElapsedSeconds = 0;
     iState.iTotalSeconds = -1;
     iState.iPath = iTrack;
+    iState.iPsgPreferences = iPendingPsg;
+    iState.iActivePsg = 0;
     iState.iCompleted = EFalse;
     iState.iAction = EPlayAudio;
     iState.iPaused = EFalse;
@@ -1941,12 +1960,31 @@ void CMusicUi::Update()
     Refresh();
     }
 
+void CMusicUi::ShowPsgProperties()
+    {
+    const TUint status = Active() ? iState.iActivePsg : 0;
+    if (!status)
+        {
+        iEikonEnv->InfoMsg(_L("No active PSG playback."));
+        return;
+        }
+    const TPtrC chip = psgStatusChip(status) == KPsgChipYm2149 ? _L("YM2149") : _L("AY-3-8910/8912");
+    const TPtrC reasons[] = {_L("Manual"), _L("Auto - metadata"), _L("Auto - machine"),
+                            _L("Auto - convention"), _L("Auto - fallback")};
+    const TPtrC clock = psgStatusClockOverridden(status) ? _L("preset") : _L("auto");
+    TBuf<80> detail;
+    detail.Format(_L("%S | %u Hz (%S) | %S"), &chip, psgStatusClock(status), &clock,
+                  &reasons[psgStatusReason(status)]);
+    iEikonEnv->AlertWin(_L("Effective PSG hardware"), detail);
+    }
+
 void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
     {
     const TBool hasTracks = iQueue && iQueue->Count() > 0;
     switch (resource)
         {
         case R_MUSIC_FILE:
+            pane->SetItemDimmed(EPlayerPsgInfo, !Active() || !iState.iActivePsg);
             pane->SetItemDimmed(EPlayerLoadPlaylist, Active());
             pane->SetItemDimmed(EPlayerSavePlaylist, !hasTracks);
             break;
@@ -1964,6 +2002,18 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
                 pane->SetItemButtonState(command, command == activeProfile ? EEikMenuItemSymbolOn : 0);
             break;
             }
+        case R_PSG_CHIP:
+            for (TInt command = EPlayerChipAuto; command <= EPlayerChipYm; ++command)
+                pane->SetItemButtonState(command, command == EPlayerChipAuto + iPendingPsg.requested ? EEikMenuItemSymbolOn : 0);
+            break;
+        case R_PSG_FALLBACK:
+            pane->SetItemButtonState(EPlayerFallbackAy, iPendingPsg.fallback == KPsgChipAy ? EEikMenuItemSymbolOn : 0);
+            pane->SetItemButtonState(EPlayerFallbackYm, iPendingPsg.fallback == KPsgChipYm2149 ? EEikMenuItemSymbolOn : 0);
+            break;
+        case R_PSG_CLOCK:
+            for (TInt command = EPlayerClockAuto; command <= EPlayerClockAtari; ++command)
+                pane->SetItemButtonState(command, command == EPlayerClockAuto + iPendingPsg.clock ? EEikMenuItemSymbolOn : 0);
+            break;
         case R_MUSIC_SETTINGS:
             pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
@@ -1975,9 +2025,24 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
 
 void CMusicUi::HandleCommandL(TInt command)
     {
+    TBool psgSetting = ETrue;
+    if (command >= EPlayerChipAuto && command <= EPlayerChipYm)
+        iPendingPsg.requested = static_cast<PsgChip>(command - EPlayerChipAuto);
+    else if (command == EPlayerFallbackAy || command == EPlayerFallbackYm)
+        iPendingPsg.fallback = command == EPlayerFallbackYm ? KPsgChipYm2149 : KPsgChipAy;
+    else if (command >= EPlayerClockAuto && command <= EPlayerClockAtari)
+        iPendingPsg.clock = static_cast<PsgClockPreset>(command - EPlayerClockAuto);
+    else
+        psgSetting = EFalse;
+    if (psgSetting)
+        {
+        if (Active()) iEikonEnv->InfoMsg(_L("Applies on the next playback start."));
+        return;
+        }
     switch (command)
         {
         case EPlayerOpen: OpenL(); break;
+        case EPlayerPsgInfo: ShowPsgProperties(); break;
         case EPlayerPlaylist: PlaylistL(); break;
         case EPlayerLoadPlaylist: PlaylistFileL(EFalse); break;
         case EPlayerSavePlaylist: PlaylistFileL(ETrue); break;

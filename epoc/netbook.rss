@@ -31,6 +31,7 @@ RESOURCE MENU_PANE r_music_file
         MENU_ITEM { command=EPlayerOpen; txt="Open track..."; extratxt="Ctrl+O"; },
         MENU_ITEM { command=EPlayerLoadPlaylist; txt="Load playlist..."; },
         MENU_ITEM { command=EPlayerSavePlaylist; txt="Save playlist..."; },
+        MENU_ITEM { command=EPlayerPsgInfo; txt="PSG properties..."; },
         MENU_ITEM { command=EEikCmdExit; txt="Close"; extratxt="Ctrl+E"; }
         };
     }
@@ -56,6 +57,8 @@ RESOURCE MENU_PANE r_music_settings
     items =
         {
         MENU_ITEM { command=EPlayerMixerProfiles; txt="Mixer profiles"; cascade=r_mixer_profiles; },
+        MENU_ITEM { command=EPlayerSoundChip; txt="Sound chip"; cascade=r_psg_chip; },
+        MENU_ITEM { command=EPlayerPsgClock; txt="PSG clock"; cascade=r_psg_clock; },
         MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
@@ -72,6 +75,39 @@ RESOURCE MENU_PANE r_mixer_profiles
         MENU_ITEM { command=EPlayerMixerAy; txt="AY only"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerMixerBeeper; txt="Beeper only"; flags=EEikMenuItemCheckBox | EEikMenuItemSeparatorAfter; },
         MENU_ITEM { command=EPlayerMixerCustom; txt="Custom..."; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_psg_chip
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerChipAuto; txt="Automatic"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerChipAy; txt="AY-3-8910/8912"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerChipYm; txt="YM2149"; flags=EEikMenuItemCheckBox | EEikMenuItemSeparatorAfter; },
+        MENU_ITEM { command=EPlayerChipFallback; txt="Automatic fallback"; cascade=r_psg_fallback; }
+        };
+    }
+
+RESOURCE MENU_PANE r_psg_fallback
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerFallbackAy; txt="AY-3-8910/8912"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerFallbackYm; txt="YM2149"; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_psg_clock
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerClockAuto; txt="Automatic"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerClockCpc; txt="CPC  1.000 MHz"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerClockPentagon; txt="Pentagon  1.750 MHz"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerClockSpectrum; txt="Spectrum  1.7734 MHz"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerClockMsx; txt="MSX  1.789773 MHz"; flags=EEikMenuItemCheckBox; },
+        MENU_ITEM { command=EPlayerClockAtari; txt="Atari ST  2.000 MHz"; flags=EEikMenuItemCheckBox; }
         };
     }
 

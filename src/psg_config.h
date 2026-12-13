@@ -48,4 +48,30 @@ inline PsgConfiguration resolvePsg(const PsgPreferences& preferences, const PsgS
     return result;
 }
 
+struct SavedPsgPreferences {
+    int requested, fallback, clock;
+};
+
+inline PsgPreferences restorePsgPreferences(const SavedPsgPreferences& saved) {
+    PsgPreferences result;
+    if (saved.requested >= KPsgChipUnknown && saved.requested <= KPsgChipYm2149)
+        result.requested = static_cast<PsgChip>(saved.requested);
+    if (saved.fallback == KPsgChipAy || saved.fallback == KPsgChipYm2149)
+        result.fallback = static_cast<PsgChip>(saved.fallback);
+    if (saved.clock >= KPsgClockAuto && saved.clock < KPsgClockCount)
+        result.clock = static_cast<PsgClockPreset>(saved.clock);
+    return result;
+}
+
+// A single aligned word publishes the active model and clock to the ER5 UI thread.
+inline unsigned psgStatusWord(const PsgConfiguration& active) {
+    return active.clockHz | (static_cast<unsigned>(active.effective) << 24) |
+        (static_cast<unsigned>(active.reason) << 26) | (active.clockOverridden ? 1u << 29 : 0);
+}
+
+inline unsigned psgStatusClock(unsigned status) { return status & 0x00ffffffu; }
+inline PsgChip psgStatusChip(unsigned status) { return static_cast<PsgChip>((status >> 24) & 3); }
+inline PsgReason psgStatusReason(unsigned status) { return static_cast<PsgReason>((status >> 26) & 7); }
+inline bool psgStatusClockOverridden(unsigned status) { return (status & (1u << 29)) != 0; }
+
 #endif

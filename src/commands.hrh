@@ -24,7 +24,22 @@ enum TPlayerCommand
     EPlayerMixerFuse,
     EPlayerMixerAy,
     EPlayerMixerBeeper,
-    EPlayerMixerCustom
+    EPlayerMixerCustom,
+    EPlayerSoundChip,
+    EPlayerChipAuto,
+    EPlayerChipAy,
+    EPlayerChipYm,
+    EPlayerChipFallback,
+    EPlayerFallbackAy,
+    EPlayerFallbackYm,
+    EPlayerPsgClock,
+    EPlayerClockAuto,
+    EPlayerClockCpc,
+    EPlayerClockPentagon,
+    EPlayerClockSpectrum,
+    EPlayerClockMsx,
+    EPlayerClockAtari,
+    EPlayerPsgInfo
     };
 
 #define KPlaylistList 1
