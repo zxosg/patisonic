@@ -1958,8 +1958,12 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
             pane->SetItemDimmed(EPlayerStop, !Active());
             break;
         case R_MIXER_PROFILES:
-            pane->SetItemButtonState(EPlayerMixerBalanced + mixerProfile(iState.Mix()), EEikMenuItemSymbolOn);
+            {
+            const TInt activeProfile = EPlayerMixerBalanced + mixerProfile(iState.Mix());
+            for (TInt command = EPlayerMixerBalanced; command <= EPlayerMixerCustom; ++command)
+                pane->SetItemButtonState(command, command == activeProfile ? EEikMenuItemSymbolOn : 0);
             break;
+            }
         case R_MUSIC_SETTINGS:
             pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
@@ -1999,7 +2003,6 @@ void CMusicUi::HandleCommandL(TInt command)
             iState.SetMix(mixerPreset(static_cast<MixerProfile>(command - EPlayerMixerBalanced)));
             break;
         case EPlayerMixerCustom:
-        case EPlayerVolumeMixer:
             {
             CVolumeMixerDialog* dialog = new(ELeave) CVolumeMixerDialog(iState);
             dialog->ExecuteLD(R_PLAYER_VOLUME_MIXER);

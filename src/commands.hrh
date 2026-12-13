@@ -18,7 +18,6 @@ enum TPlayerCommand
     EPlayerSearchPlaylist,
     EPlayerRemoveEntry,
     EPlayerAlwaysOnTop,
-    EPlayerVolumeMixer,
     EPlayerMixerProfiles,
     EPlayerMixerBalanced,
     EPlayerMixerSpectrum,
