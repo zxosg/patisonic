@@ -165,7 +165,7 @@ void Pt3Engine::interpret(Channel& c) {
         case 1:
             c.tonSlideDelay = module_.at(c.address);
             c.tonSlideCount = c.tonSlideDelay;
-            c.tonSlideStep = static_cast<Sample>(module_.word(c.address + 1));
+            c.tonSlideStep = static_cast<Pcm16>(module_.word(c.address + 1));
             c.address += 3;
             c.simpleGliss = true;
             c.currentOnOff = 0;
@@ -177,7 +177,7 @@ void Pt3Engine::interpret(Channel& c) {
             c.tonSlideDelay = module_.at(c.address);
             c.tonSlideCount = c.tonSlideDelay;
             c.address += 3;
-            const int raw = static_cast<Sample>(module_.word(c.address));
+            const int raw = static_cast<Pcm16>(module_.word(c.address));
             c.tonSlideStep = raw < 0 ? -raw : raw;
             c.address += 2;
             c.tonDelta = static_cast<int>(module_.notePeriod(c.note)) - static_cast<int>(module_.notePeriod(previousNote));
@@ -203,7 +203,7 @@ void Pt3Engine::interpret(Channel& c) {
         case 8:
             envDelay_ = module_.at(c.address);
             curEnvDelay_ = envDelay_;
-            envSlideAdd_ = static_cast<Sample>(module_.word(c.address + 1));
+            envSlideAdd_ = static_cast<Pcm16>(module_.word(c.address + 1));
             c.address += 3;
             break;
         case 9:
@@ -319,7 +319,7 @@ Pt3Player::Pt3Player(const Pt3Module& module, unsigned sampleRate,
     ay_.reset(1773400, sampleRate_);
 }
 
-bool Pt3Player::next(Sample& sample) {
+bool Pt3Player::next(AudioSample& sample) {
     if (!playing_)
         return false;
     if (!primed_ || accumulator_ >= sampleRate_) {

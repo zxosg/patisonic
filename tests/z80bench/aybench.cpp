@@ -147,7 +147,7 @@ private:
 #endif
 };
 
-static bool ReadAy(void* player, Sample& sample) { return static_cast<AyPlayer*>(player)->next(sample); }
+static bool ReadAy(void* player, AudioSample& sample) { return static_cast<AyPlayer*>(player)->next(sample); }
 
 static unsigned Hash(unsigned h, unsigned byte) { return (h ^ byte) * 16777619u; }
 

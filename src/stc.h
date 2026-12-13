@@ -5,7 +5,7 @@
 class StcPlayer {
 public:
     bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels);
-    bool next(Sample& sample);
+    bool next(AudioSample& sample);
     bool failed() const { return failed_; }
 private:
     struct Voice {

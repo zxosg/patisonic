@@ -10,7 +10,7 @@ public:
     ModPlayer() : channelLevels_(0) {}
     void setChannelLevels(volatile int* levels) { channelLevels_ = levels; }
     bool open(const Byte* file, unsigned size, unsigned sampleRate);
-    bool next(Sample& sample);
+    bool next(AudioSample& sample);
 
 private:
     struct Instrument {

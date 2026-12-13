@@ -3,7 +3,8 @@
 
 typedef unsigned char Byte;
 typedef signed char SignedByte;
-typedef short Sample;
+typedef short Pcm16;
+typedef int AudioSample;
 typedef unsigned int Word;
 typedef int SignedWord;
 typedef unsigned long long Wide;
@@ -39,14 +40,14 @@ public:
                         bool forceEnvelopeRestart = false);
     // Per-voice overrides used by YM special effects; level -1 / sample off = none.
     void setLevelOverride(unsigned voice, int level) { levelOverride_[voice] = static_cast<SignedByte>(level); }
-    void setDirectSample(unsigned voice, bool active, Sample value = 0) {
+    void setDirectSample(unsigned voice, bool active, Pcm16 value = 0) {
         direct_[voice] = active; directValue_[voice] = value;
     }
     unsigned channelLevel(unsigned voice) const;
     void restartEnvelopeNow() { restartEnvelope(registers_[13]); }
     // Sync-buzzer: restart the envelope with an explicit shape without changing register 13.
     void restartEnvelopeShape(Byte shape) { restartEnvelope(shape); }
-    Sample renderSample();
+    AudioSample renderSample();
 
 private:
     void restartEnvelope(Byte shape);
@@ -71,7 +72,7 @@ private:
     SignedByte levelOverride_[3];
     bool direct_[3];
     bool ultrasonic_[3];
-    Sample directValue_[3];
+    Pcm16 directValue_[3];
 };
 
 struct VtxHeader {
@@ -87,7 +88,7 @@ const unsigned MaxVtxRegisters = 512 * 1024;
 
 bool parseVtx(const Byte* data, unsigned size, VtxHeader& header);
 bool decodeVtx(const VtxHeader& header, Byte* registers);
-Byte encodeAlaw(Sample pcm);
+Byte encodeAlaw(Pcm16 pcm);
 
 bool decodeLh5(const Byte* compressed, unsigned size, Byte* data, unsigned unpacked);
 
@@ -108,7 +109,7 @@ public:
               volatile int* channelLevels = 0);
     VtxPlayer(const RegisterTrack& track, unsigned sampleRate,
               volatile int* channelLevels = 0);
-    bool next(Sample& sample);
+    bool next(AudioSample& sample);
 
 private:
     void loadFrame();

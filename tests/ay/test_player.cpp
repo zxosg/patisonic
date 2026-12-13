@@ -31,12 +31,12 @@ static void tap(void* c, Word s, const Byte* r, bool rs) {
 }
 
 // Plays the song through AyPlayer; returns a hash of PCM, and optionally records the register handoffs and PCM.
-static unsigned long long play(AyPlayer& p, const Byte* d, unsigned n, unsigned samples, Capture* cap, Sample* pcm) {
+static unsigned long long play(AyPlayer& p, const Byte* d, unsigned n, unsigned samples, Capture* cap, AudioSample* pcm) {
     volatile int ch[3];
     if (!p.open(d, n, kRate, ch)) return 0;
     if (cap) p.setTap(tap, cap);
     unsigned long long h = 1469598103934665603ULL;
-    Sample s;
+    AudioSample s;
     for (unsigned i = 0; i < samples && p.next(s); ++i) {
         h = fnv(h, (unsigned)(unsigned short)s);
         if (pcm) pcm[i] = s;
@@ -45,7 +45,7 @@ static unsigned long long play(AyPlayer& p, const Byte* d, unsigned n, unsigned 
 }
 
 // Independent reference of the register-write -> PCM path: machine alone, 64-bit slice maths with real division.
-static bool reference(const Byte* d, unsigned n, unsigned samples, Sample* out) {
+static bool reference(const Byte* d, unsigned n, unsigned samples, AudioSample* out) {
     static AyFile f; static AyMachine m;
     f.open(d, n); Word w = 0; m.load(f, f.firstSong(), &w);
     Ay38912 ay; ay.reset(AyMachine::kSpectrumAyHz, kRate);
@@ -68,13 +68,13 @@ static bool reference(const Byte* d, unsigned n, unsigned samples, Sample* out) 
             dc += ((level << 16) - dc) / 512;
             mixed += level - ((dc + 32768) >> 16);
         }
-        out[i] = static_cast<Sample>(mixed < -32768 ? -32768 : mixed > 32767 ? 32767 : mixed);
+        out[i] = mixed;
         previousTarget = target;
     }
     return m.beeperActive();
 }
 
-static bool pcmMatches(const Sample* actual, const Sample* expected, unsigned samples, bool beeper) {
+static bool pcmMatches(const AudioSample* actual, const AudioSample* expected, unsigned samples, bool beeper) {
     // In the beeper path the fixed-point reciprocal can round a partial pulse down by one.
     const int tolerance = beeper ? 2 : 0;
     for (unsigned i = 0; i < samples; ++i)
@@ -88,17 +88,17 @@ static AyPlayer* player;
 // Fade on a real tune: the faded tail is quieter than the body, ends silent, and the body equals the unfaded reference.
 static int g_fadeFiles = 0;
 static void testFade(const Byte* d, unsigned n) {
-    AyFile af; AySong info; static Sample pcm[60 * 44100 + 2 * 44100 + 8];
+    AyFile af; AySong info; static AudioSample pcm[60 * 44100 + 2 * 44100 + 8];
     if (af.open(d, n) != kAyOk || af.song(af.firstSong(), info) != kAyOk) return;
     if (info.length < 100 || info.length > 3000) return;
     volatile int ch[3];
     if (!player->open(d, n, kRate, ch)) return;
     const unsigned body = info.length * (kRate / 50);
-    unsigned total = 0; Sample s;
+    unsigned total = 0; AudioSample s;
     while (total < sizeof pcm / sizeof pcm[0] && player->next(s)) pcm[total++] = s;
     CHECK(total >= body + 2 * kRate - 2 && total <= body + 2 * kRate + 2);
     // Unfaded reference over the same span: the faded tail must be well below it, the body must match it.
-    static Sample ref[sizeof pcm / sizeof pcm[0]];
+    static AudioSample ref[sizeof pcm / sizeof pcm[0]];
     const bool beeper = reference(d, n, total, ref);
     CHECK(pcmMatches(pcm, ref, body, beeper));
     int peakRef = 0, peakTail = 0;
@@ -114,7 +114,7 @@ static void testFade(const Byte* d, unsigned n) {
 static void testSynthetic() {
     static Byte f[512];
     Word n = buildSynthetic(f, true);
-    static Sample a[20000], b[20000];
+    static AudioSample a[20000], b[20000];
     unsigned long long h1 = play(*player, f, n, 20000, 0, a);
     unsigned long long h2 = play(*player, f, n, 20000, 0, b);
     CHECK(h1 != 0 && h1 == h2);
@@ -128,7 +128,7 @@ static void testSynthetic() {
     CHECK(!player->open(f, n, 0, ch) && player->failed());
     // length ends the song: song length is 100 frames
     CHECK(player->open(f, n, kRate, ch));
-    Sample s; unsigned c = 0; while (player->next(s)) ++c;
+    AudioSample s; unsigned c = 0; while (player->next(s)) ++c;
     const unsigned expected = 100 * kRate / 50 + 2 * kRate;   // declared length + fixed 2 s fade
     printf("synthetic song samples: %u (expected ~%u)\n", c, expected);
     CHECK(c >= expected - 2 && c <= expected + 2);
@@ -142,7 +142,7 @@ static void testSynthetic() {
     printf("allocations in next(): %ld\n", g_allocs);
 }
 
-static bool readLoudSample(void*, Sample& sample) {
+static bool readLoudSample(void*, AudioSample& sample) {
     sample = 32767;
     return true;
 }
@@ -155,7 +155,7 @@ static void testMasterGain() {
         AudioOutput output(0, readLoudSample, false, gain);
         Byte encoded = 0;
         CHECK(output.next(encoded, gain));
-        CHECK(encoded == (gain == 0 ? 0x55 : encodeAlaw(static_cast<Sample>(limited * int(gain) / 256))));
+        CHECK(encoded == (gain == 0 ? 0x55 : encodeAlaw(static_cast<Pcm16>(limited * int(gain) / 256))));
     }
 }
 
@@ -181,7 +181,7 @@ static void testMixer() {
     mute.setMix(0, 0);
     bool ayAudible = false, beeperAudible = false, mixMatches = true;
     for (unsigned i = 0; i < 400; ++i) {
-        Sample a, b, both, quieter, silent;
+        AudioSample a, b, both, quieter, silent;
         if (!ay.next(a) || !beeper.next(b) || !full.next(both) || !half.next(quieter) || !mute.next(silent)) {
             mixMatches = false;
             break;
@@ -190,7 +190,7 @@ static void testMixer() {
         beeperAudible = beeperAudible || b != 0;
         const int summed = int(a) + b;
         mixMatches = mixMatches && !silent && quieter == a / 2 + b / 2 &&
-            both == (summed > 32767 ? 32767 : summed < -32768 ? -32768 : summed);
+            both == summed;
     }
     CHECK(ayAudible && beeperAudible && mixMatches);
 }
@@ -227,7 +227,7 @@ int main(int argc, char** argv) {
     CHECK(ffEquivalent(f, n, 300));
     if (argc > 1) {
         DIR* d = opendir(argv[1]); struct dirent* e; int files = 0, bad = 0;
-        static Byte buf[70000]; static Sample pa[44100], pb[44100]; static Capture::Ev evs[2000];
+        static Byte buf[70000]; static AudioSample pa[44100], pb[44100]; static Capture::Ev evs[2000];
         while (d && (e = readdir(d))) {
             char path[1024]; snprintf(path, sizeof path, "%s/%s", argv[1], e->d_name);
             FILE* fp = fopen(path, "rb"); if (!fp) continue;
@@ -240,7 +240,7 @@ int main(int argc, char** argv) {
             AyPlayer& p = *player; volatile int ch[3];
             if (!p.open(buf, len, kRate, ch)) continue;
             p.setTap(tap, &c);
-            for (unsigned i = 0; i < 44100; ++i) { Sample s; if (!p.next(s)) break; pa[i] = s; }
+            for (unsigned i = 0; i < 44100; ++i) { AudioSample s; if (!p.next(s)) break; pa[i] = s; }
             const bool beeper = reference(buf, len, 44100, pb);
             if (!pcmMatches(pa, pb, 44100, beeper)) { ++bad; printf("PCM MISMATCH %s\n", e->d_name); }
         }

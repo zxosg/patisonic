@@ -165,7 +165,7 @@ bool StcPlayer::tick() {
     return true;
 }
 
-bool StcPlayer::next(Sample& sample) {
+bool StcPlayer::next(AudioSample& sample) {
     if (phase_ >= rate_) {
         phase_ -= rate_;
         if (!tick()) return false;

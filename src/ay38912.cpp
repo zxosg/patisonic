@@ -10,7 +10,7 @@ const Word kOversample = 4;
 // measurements, scaled to 32767. The previous table was far too loud at mid levels and
 // saturated levels 13..15. Behaviour cross-checked against zxtune's AYM device
 // (vitamin-caig/zxtune, LGPL-3.0; used as a behavioural reference only, no code copied).
-const Sample Amplitude[16] = {
+const Pcm16 Amplitude[16] = {
     0, 324, 475, 691, 1006, 1491, 2113, 3519,
     4148, 6717, 9575, 12216, 16338, 20819, 26400, 32767
 };
@@ -89,7 +89,7 @@ unsigned Ay38912::channelLevel(unsigned voice) const {
     return activity_[voice] >> 16;
 }
 
-Sample Ay38912::renderSample() {
+AudioSample Ay38912::renderSample() {
     SignedWord sum = 0;
     for (Word i = 0; i < kOversample; ++i) sum += renderTick();
     const SignedWord level = sum / static_cast<SignedWord>(kOversample);
@@ -98,7 +98,7 @@ Sample Ay38912::renderSample() {
     // sawtooth/triangle component audible, which a bipolar square-times-level mix loses.
     const SignedWord out = level - dcLevel_;
     dcLevel_ += out / 512;
-    return static_cast<Sample>((out < -32768 ? -32768 : out > 32767 ? 32767 : out));
+    return out;
 }
 
 SignedWord Ay38912::renderTick() {

@@ -83,7 +83,7 @@ void VtxPlayer::loadFrame() {
     ay_.writeRegisters(values, shapeWritten);
 }
 
-bool VtxPlayer::next(Sample& sample) {
+bool VtxPlayer::next(AudioSample& sample) {
     if (!playing_)
         return false;
     sample = ay_.renderSample();
@@ -101,7 +101,7 @@ bool VtxPlayer::next(Sample& sample) {
     return true;
 }
 
-Byte encodeAlaw(Sample pcm) {
+Byte encodeAlaw(Pcm16 pcm) {
     const unsigned sign = pcm < 0 ? 0 : 0x80;
     const unsigned magnitude = pcm < 0 ? -int(pcm) - 1 : pcm;
     unsigned segment = 0;

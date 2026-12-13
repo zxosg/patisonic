@@ -89,7 +89,7 @@ SignedWord AyPlayer::renderBeeper(Word target, Word width) {
     return static_cast<SignedWord>(level) - ((beeperDc_ + 32768) >> 16);
 }
 
-bool AyPlayer::next(Sample& sample) {
+bool AyPlayer::next(AudioSample& sample) {
     if (!open_)
         return false;
     if (!fading_ && machine_.frames() >= endFrames_)
@@ -108,9 +108,9 @@ bool AyPlayer::next(Sample& sample) {
         mixed = mixed * static_cast<SignedWord>(ayGain_) / 256;
     if (machine_.beeperActive())
         mixed += renderBeeper(target, target - previousTarget) * static_cast<SignedWord>(beeperGain_) / 256;
-    sample = static_cast<Sample>(mixed < -32768 ? -32768 : mixed > 32767 ? 32767 : mixed);
+    sample = mixed;
     if (fading_) {
-        sample = static_cast<Sample>((static_cast<int>(sample) * static_cast<int>(gain_ >> 16)) >> 16);
+        sample = static_cast<AudioSample>((static_cast<long long>(sample) * static_cast<int>(gain_ >> 16)) >> 16);
         gain_ -= gainStep_;
         --fadeLeft_;
     }

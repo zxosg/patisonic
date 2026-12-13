@@ -24,7 +24,7 @@ static void Checkpoint(RFile& log, const TDesC8& text)
     }
 
 template <class Player>
-bool ReadSample(void* player, Sample& sample)
+bool ReadSample(void* player, AudioSample& sample)
     {
     return static_cast<Player*>(player)->next(sample);
     }

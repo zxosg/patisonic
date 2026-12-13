@@ -3,7 +3,7 @@
 
 #include "vtx_engine.h"
 
-typedef bool (*NextSample)(void*, Sample&);
+typedef bool (*NextSample)(void*, AudioSample&);
 
 inline unsigned gainForPercent(unsigned percent) {
     return (percent * 256 + 50) / 100;
@@ -22,7 +22,7 @@ private:
     NextSample read_;
     bool filtered_, ended_;
     unsigned gain_, head_, tail_;
-    Sample history_[32];
+    AudioSample history_[32];
 };
 
 #endif

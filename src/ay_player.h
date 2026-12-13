@@ -14,7 +14,7 @@ public:
     bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song = kAyDefaultSong);
     // Renders one output sample; false when the song ends. After the declared length (or the 20-minute cap when the
     // length is 0) the output fades linearly to silence over a fixed 2 s while the machine keeps running.
-    bool next(Sample& sample);
+    bool next(AudioSample& sample);
     // Linear gains in Q8, where 256 is unity. Updated between playback chunks.
     void setMix(unsigned ayGain, unsigned beeperGain) { ayGain_ = ayGain; beeperGain_ = beeperGain; }
     bool failed() const { return failed_; }

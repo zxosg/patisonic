@@ -327,7 +327,7 @@ void ModPlayer::advanceTick() {
     startRow();
 }
 
-bool ModPlayer::next(Sample& sample) {
+bool ModPlayer::next(AudioSample& sample) {
     if (!active_)
         return false;
     SignedWord mixed = 0;
@@ -338,7 +338,7 @@ bool ModPlayer::next(Sample& sample) {
             channelLevels_[i] = voice.playing ? (voice.volume * 15 + 32) / 64 : 0;
         mixed += mixVoice(voice);
         }
-    sample = static_cast<Sample>(mixed);
+    sample = mixed;
     advanceTick();
     return true;
 }

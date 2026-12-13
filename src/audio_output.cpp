@@ -12,11 +12,11 @@ const int CenterCoefficient = 16386;
 AudioOutput::AudioOutput(void* source, NextSample next, bool filtered, unsigned gain)
     : source_(source), read_(next), filtered_(filtered), ended_(false),
       gain_(gain), head_(0), tail_(0) {
-    fillArray(history_, Sample(0));
+    fillArray(history_, AudioSample(0));
 }
 
 bool AudioOutput::push() {
-    Sample sample = 0;
+    AudioSample sample = 0;
     if (!ended_ && !read_(source_, sample)) {
         ended_ = true;
         tail_ = 15; // Drain the filter delay at the end of a track.
@@ -40,12 +40,12 @@ bool AudioOutput::filteredSample(SignedWord& pcm) {
         head_ = (head_ + 1) & 31;
     }
     const unsigned newest = head_ - 1;
-    SignedWord sum = CenterCoefficient * history_[(newest - 15) & 31];
+    long long sum = static_cast<long long>(CenterCoefficient) * history_[(newest - 15) & 31];
     for (unsigned i = 0; i < sizeof PairCoefficients / sizeof PairCoefficients[0]; ++i) {
         const unsigned lag = 2 + i * 2;
         const int pair = history_[(newest - lag) & 31] +
                          history_[(newest - (30 - lag)) & 31];
-        sum += PairCoefficients[i] * pair;
+        sum += static_cast<long long>(PairCoefficients[i]) * pair;
     }
     pcm = sum / 32768;
     return true;
@@ -57,7 +57,7 @@ bool AudioOutput::next(Byte& alaw, unsigned targetGain) {
         if (!filteredSample(pcm))
             return false;
     } else {
-        Sample sample;
+        AudioSample sample;
         if (!read_(source_, sample))
             return false;
         pcm = sample;
@@ -74,11 +74,11 @@ bool AudioOutput::next(Byte& alaw, unsigned targetGain) {
         pcm = 24576 + ((pcm - 24576) >> 3);
     else if (pcm < -24576)
         pcm = -24576 - ((-pcm - 24576) >> 3);
+    pcm = pcm * int(gain_) / 256;
     if (pcm > 32767)
         pcm = 32767;
     else if (pcm < -32768)
         pcm = -32768;
-    pcm = pcm * int(gain_) / 256;
-    alaw = gain_ == 0 ? Byte(Silence) : encodeAlaw(Sample(pcm));
+    alaw = gain_ == 0 ? Byte(Silence) : encodeAlaw(Pcm16(pcm));
     return true;
 }

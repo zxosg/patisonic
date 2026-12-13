@@ -312,7 +312,7 @@ SqtPlayer::SqtPlayer(const SqtModule& module, unsigned rate, volatile int* chann
     ay_.reset(1773400, rate);
 }
 
-bool SqtPlayer::next(Sample& sample) {
+bool SqtPlayer::next(AudioSample& sample) {
     if (phase_ >= rate_) {
         phase_ -= rate_;
         Byte regs[14];

@@ -91,7 +91,7 @@ class Pt3Player {
 public:
     Pt3Player(const Pt3Module& module, unsigned sampleRate,
               volatile int* channelLevels = 0);
-    bool next(Sample& sample);
+    bool next(AudioSample& sample);
     bool failed() const { return engine_.failed(); }
 
 private:
