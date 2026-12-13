@@ -24,6 +24,8 @@ Before upgrading from 0.4.0 or 0.4.1, remove the old PatiSonic package through *
 - **Settings → Always on top** keeps the player visible while another app has focus. Tap the floating player to return keyboard and menu focus to PatiSonic. The setting is off by default and is saved on exit.
 - Playback diagnostics are saved to `C:\netbook-player.log`. Copy the log before starting another track if reporting a playback problem.
 
+See the [release roadmap](docs/ROADMAP.md) and [PSG verification and YM limitations](docs/PSG_MODELS.md).
+
 ## Repository layout
 
 - `src/` contains the app, recognizer, audio engine, and tracker decoders.
