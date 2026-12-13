@@ -46,10 +46,16 @@ The following ten-second host renders used filtered output and 100% master. Peak
 | `aac46e38`, Balanced | 8,448 / 773 | 4,224 / 380 | 152 / 256 |
 | `aac46e38`, Spectrum 128K | 8,448 / 773 | 12,544 / 1,160 | 203 / 256 |
 
-Baseline uses its prior 100/100 defaults. The reduced PSG amplitude lowers these fixtures by roughly 17–18 dB RMS versus the old renderer, which also clipped internally. Balanced lowers this beeper fixture by about 6 dB RMS relative to the old 100% beeper, while Spectrum 128K raises it by about 3.5 dB. These are digital signal measurements. If speaker listening establishes insufficient level at full master, evaluate a common fixed output gain before the limiter against mixed-device and MOD headroom. The nominal device ratios and profiles should remain unchanged.
+Baseline uses its prior 100/100 defaults. The reduced PSG amplitude lowers these fixtures by roughly 17–18 dB RMS versus the old renderer, which also clipped internally. Balanced lowers this beeper fixture by about 6 dB RMS relative to the old 100% beeper, while Spectrum 128K raises it by about 3.5 dB. These are digital signal measurements.
 
 The ER5 ARM ABI probe measured `AudioOutput` at 88 → 156 bytes, including 64 bytes of widened FIR history and four bytes of master ramp state. It measured `AyPlayer` at 70,000 → 70,016 bytes and `VtxPlayer` at 140 → 156 bytes. PT3, SQT and STC gained the same 16 bytes from their embedded PSG. `ModPlayer` stayed at 964 bytes. The live renderer-plus-output storage increase is consequently 84 bytes for a PSG track and 68 bytes for MOD. Those figures measure persistent audio objects, not total thread stack high-water usage. Both the application/SIS build and the AyBench ER5 object/link gate passed.
 
 The physical netBook completed `192cf5f5` for 60 seconds plus fade and `aac46e38` for 40 seconds at Balanced and 100% master. Both returned zero and logged stable free heap after 30 seconds. Worst render times were 9 and 8 ticks, respectively. Prior tests on the same fixtures were 9 ticks for both. The playback log establishes that no driver timeout occurred; it does not count individual buffer underruns or measure acoustic output. The Series 5 was not available on the connected PLP link.
 
 A separate netBook test copy called the normal Eikon settings save and load routines using an isolated settings path. After overwriting its live mix with Balanced, it reloaded the saved custom 61% PSG and 43% beeper from disk. The host player tests also passed UBSan on the eight selected benchmark files, and the Z80 quick suite matched the pristine core on 20,000 programs.
+
+### NetBook acoustic acceptance
+
+The project owner tested several songs with mixed AY and beeper audio on the physical netBook. **Acoustic acceptance passed.** Both devices mixed correctly, the owner heard no clipping, and AY playback sounded significantly cleaner than the prior implementation. The accepted configuration uses the existing nominal amplitudes and output processing.
+
+Physical Series 5 validation remains open. Hardware tests beyond the reported listening session remain open, including direct measurement of individual buffer underruns and a dedicated on-device listening check for live mixer transitions.
