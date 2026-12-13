@@ -1397,6 +1397,7 @@ private:
         SetPlaylistKeyHintL(panel, KPlaylistAddFile, _L("Ctrl+I"));
         SetPlaylistKeyHintL(panel, KPlaylistSearch, _L("Ctrl+F"));
         SetPlaylistKeyHintL(panel, KPlaylistDelete, _L("Delete"));
+        SetPlaylistKeyHintL(panel, KPlaylistClear, _L("Ctrl+X"));
         SetPlaylistKeyHintL(panel, EEikBidOk, _L("Enter"));
         SetPlaylistKeyHintL(panel, EEikBidCancel, _L("Esc"));
         panel.ResetMinimumSize();
@@ -1455,6 +1456,11 @@ private:
                 }
             const TInt letter = PlaylistControlLetter(key);
             const TBool shifted = (key.iModifiers & EModifierShift) != 0;
+            if (letter == 'X' && !shifted && !(key.iModifiers & EModifierAlt))
+                {
+                TryExitL(KPlaylistClear);
+                return EKeyWasConsumed;
+                }
             if (letter == 'I' || (letter == 'F' && !shifted))
                 {
                 TryExitL(letter == 'F' ? KPlaylistSearch : shifted ? KPlaylistAddFolder : KPlaylistAddFile);
