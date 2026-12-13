@@ -62,6 +62,8 @@ private:
     friend struct PsgTestAccess;
     void restartEnvelope(Byte shape);
     void updateSteps();
+    void updateEnvelopePeriod(Word period);
+    void advanceEnvelope(Word steps);
     SignedWord renderTick();
     PsgConfiguration config_;
     const Pcm16* fixedDac_;
@@ -75,10 +77,12 @@ private:
     Word tonePhase_[3];
     Word toneStep_[3];
     Word noiseStep_;
-    Word envelopeRateStep_;
     Word noisePhase_;
-    Word envelopePhase_;
+    Word clocksPerTick_, fractionalClocksPerTick_;
+    Word envelopePeriodClocks_, envelopeWholeSteps_, envelopeClocksPerTick_;
+    Word envelopeClocks_, envelopeFraction_, pendingEnvelopeSteps_;
     Word noiseLfsr_;
+    Byte envelopeMask_;
     Byte envelopeStep_;
     Byte envelopeShape_;
     Byte envelopeLevel_;

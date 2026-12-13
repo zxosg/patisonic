@@ -255,6 +255,8 @@ struct PsgTestAccess {
     static const Pcm16* fixed(const Ay38912& psg) { return psg.fixedDac_; }
     static const Pcm16* envelope(const Ay38912& psg) { return psg.envelopeDac_; }
     static AudioSample tick(Ay38912& psg) { return psg.renderTick(); }
+    static unsigned envelopeLevel(const Ay38912& psg) { return psg.envelopeLevel_; }
+    static void advance(Ay38912& psg, Word steps) { psg.advanceEnvelope(steps); }
 };
 
 static void testPsgDacs() {
@@ -274,6 +276,81 @@ static void testPsgDacs() {
         }
         for (unsigned v = 0; v < (yamaha ? 32u : 16u); ++v)
             CHECK(PsgTestAccess::envelope(psg)[v] == (yamaha ? ym[v] : ay[v]));
+    }
+}
+
+// Reference shape segments from the chip manuals. U/D are ramps, H/L are holds.
+static unsigned referenceEnvelope(unsigned shape, unsigned levels, unsigned steps) {
+    static const char segments[][3] = {"DL","DL","DL","DL","UL","UL","UL","UL",
+                                        "DD","DL","DU","DH","UU","UH","UD","UL"};
+    const bool repeating = shape == 8 || shape == 10 || shape == 12 || shape == 14;
+    unsigned segment = steps / levels;
+    if (!repeating && segment > 1) segment = 1;
+    const char action = segments[shape][segment & 1];
+    const unsigned position = steps % levels;
+    if (action == 'H') return levels - 1;
+    if (action == 'L') return 0;
+    return action == 'U' ? position : levels - 1 - position;
+}
+
+static void testPsgEnvelope() {
+    for (int chip = KPsgChipAy; chip <= KPsgChipYm2149; ++chip) {
+        const unsigned levels = chip == KPsgChipAy ? 16 : 32;
+        const unsigned divider = 256 / levels;
+        for (unsigned rate = 8000; rate <= 16000; rate *= 2) {
+            for (unsigned shape = 0; shape < 16; ++shape) {
+                Ay38912 psg;
+                psg.reset(2000000, rate, static_cast<PsgChip>(chip));
+                Byte r[14] = {0}; r[7] = 0xff;
+                r[8] = r[9] = r[10] = 16;
+                r[13] = static_cast<Byte>(shape);
+                for (unsigned period = 0; period <= 1; ++period) {
+                    r[11] = static_cast<Byte>(period);
+                    psg.writeRegisters(r, true);
+                    bool matches = true;
+                    for (unsigned i = 1; i < 2048; ++i) {
+                        const unsigned expected = referenceEnvelope(shape, levels,
+                            i * 2000000ULL / (rate * 4 * divider));
+                        const AudioSample sample = PsgTestAccess::tick(psg);
+                        matches = matches && PsgTestAccess::envelopeLevel(psg) == expected &&
+                            sample == 3 * PsgTestAccess::envelope(psg)[expected];
+                    }
+                    CHECK(matches);
+                    psg.writeRegisters(r, true);
+                    CHECK(PsgTestAccess::envelopeLevel(psg) == referenceEnvelope(shape, levels, 0));
+                }
+                PsgTestAccess::advance(psg, 9 * levels + 3);
+                CHECK(PsgTestAccess::envelopeLevel(psg) == referenceEnvelope(shape, levels, 9 * levels + 3));
+            }
+        }
+        Ay38912 psg;
+        psg.reset(1773400, 8000, static_cast<PsgChip>(chip));
+        Byte r[14] = {0}; r[11] = r[12] = 255; r[13] = 10;
+        psg.writeRegisters(r, true);
+        bool correct = true;
+        for (unsigned i = 1; i <= 320000; ++i) {
+            PsgTestAccess::tick(psg);
+            const unsigned steps = i * 1773400ULL / (32000ULL * divider * 65535);
+            correct = correct && PsgTestAccess::envelopeLevel(psg) == referenceEnvelope(10, levels, steps);
+        }
+        CHECK(correct);
+        psg.writeRegisters(r, true);
+        unsigned clocks = 0;
+        unsigned elapsed = 0;
+        unsigned steps = 0;
+        for (unsigned i = 1; i <= 4000; ++i) {
+            const unsigned period = i & 1 ? 17 : 1;
+            r[11] = static_cast<Byte>(period); r[12] = 0;
+            psg.writeRegisters(r, false);
+            PsgTestAccess::tick(psg);
+            const unsigned nextClock = i * 1773400ULL / 32000;
+            elapsed += nextClock - clocks;
+            clocks = nextClock;
+            steps += elapsed / (period * divider);
+            elapsed %= period * divider;
+            correct = correct && PsgTestAccess::envelopeLevel(psg) == referenceEnvelope(10, levels, steps);
+        }
+        CHECK(correct);
     }
 }
 
@@ -440,6 +517,7 @@ int main(int argc, char** argv) {
     testDeviceContract();
     testMixerProfiles();
     testPsgDacs();
+    testPsgEnvelope();
     testPsgResolution();
     testVtxChipMetadata();
     testRegisterPlaybackEquivalence();

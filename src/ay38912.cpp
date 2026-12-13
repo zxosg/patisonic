@@ -50,11 +50,15 @@ void Ay38912::reset(Word clockHz, Word sampleRate, PsgChip chip) {
     fillArray(toneStep_, Word(0));
     fillArray(ultrasonic_, false);
     noisePhase_ = 0;
-    envelopePhase_ = 0;
+    clocksPerTick_ = divideWide(clockHz_, sampleRate_);
+    fractionalClocksPerTick_ = clockHz_ - clocksPerTick_ * sampleRate_;
+    envelopePeriodClocks_ = 0;
+    envelopeClocks_ = envelopeFraction_ = pendingEnvelopeSteps_ = 0;
     noiseLfsr_ = 0x1ffff;
+    envelopeMask_ = chip == KPsgChipYm2149 ? 31 : 15;
     envelopeStep_ = 0;
     envelopeShape_ = 0;
-    envelopeLevel_ = 15;
+    envelopeLevel_ = envelopeMask_;
     envelopeHolding_ = false;
     dcLevel_ = 0;
     updateSteps();
@@ -76,21 +80,57 @@ void Ay38912::updateSteps() {
                                static_cast<Wide>(sampleRate_) * 4 * period;
     }
     const Word noisePeriod = nonzero(registers_[6] & 0x1f);
-    // Noise and envelope events fire on phase bit 31 (half a phase cycle), so the
-    // divider is doubled: LFSR shift = clock/(16*NP), envelope step = clock/(16*EP).
+    // Noise events fire on phase bit 31, so the divider is doubled.
     noiseStep_ = phaseStep(clockHz_, sampleRate_, 32, noisePeriod);
     const Word envelopePeriod =
         nonzero(registers_[11] | (registers_[12] << 8));
-    envelopeRateStep_ = phaseStep(clockHz_, sampleRate_, 32, envelopePeriod);
+    updateEnvelopePeriod(envelopePeriod);
+}
+
+void Ay38912::updateEnvelopePeriod(Word period) {
+    const Word interval = period << (envelopeMask_ == 31 ? 3 : 4);
+    if (interval == envelopePeriodClocks_)
+        return;
+    envelopePeriodClocks_ = interval;
+    envelopeWholeSteps_ = clocksPerTick_ < interval ? 0 : divideWide(clocksPerTick_, interval);
+    envelopeClocksPerTick_ = clocksPerTick_ - envelopeWholeSteps_ * interval;
+    // Carry the elapsed part of the old interval through rapid period writes.
+    if (envelopeClocks_ >= interval) {
+        const Word steps = divideWide(envelopeClocks_, interval);
+        pendingEnvelopeSteps_ += steps;
+        envelopeClocks_ -= steps * interval;
+    }
+}
+
+void Ay38912::advanceEnvelope(Word steps) {
+    const Word position = envelopeStep_ + steps;
+    if (position <= envelopeMask_) {
+        envelopeStep_ = static_cast<Byte>(position);
+    } else if ((envelopeShape_ & 0x08) == 0) {
+        envelopeLevel_ = 0;
+        envelopeHolding_ = true;
+        return;
+    } else if ((envelopeShape_ & 0x01) != 0) {
+        const bool high = ((envelopeShape_ & 0x04) != 0) != ((envelopeShape_ & 0x02) != 0);
+        envelopeLevel_ = high ? envelopeMask_ : 0;
+        envelopeHolding_ = true;
+        return;
+    } else {
+        // Wrapping a repeating ramp retains only its position and segment parity.
+        if ((envelopeShape_ & 0x02) && (position & (envelopeMask_ + 1)))
+            envelopeShape_ ^= 0x04;
+        envelopeStep_ = static_cast<Byte>(position & envelopeMask_);
+    }
+    envelopeLevel_ = (envelopeShape_ & 0x04) ? envelopeStep_ : envelopeMask_ - envelopeStep_;
 }
 
 void Ay38912::restartEnvelope(Byte shape) {
     envelopeShape_ = shape & 0x0f;
     envelopeStep_ = 0;
     const bool attack = (envelopeShape_ & 0x04) != 0;
-    envelopeLevel_ = attack ? 0 : 15;
+    envelopeLevel_ = attack ? 0 : envelopeMask_;
     envelopeHolding_ = false;
-    envelopePhase_ = 0;
+    envelopeClocks_ = envelopeFraction_ = pendingEnvelopeSteps_ = 0;
 }
 
 void Ay38912::writeRegisters(const Byte* registers,
@@ -130,24 +170,21 @@ SignedWord Ay38912::renderTick() {
         noiseLfsr_ = (noiseLfsr_ >> 1) | (feedback << 16);
     }
 
-    envelopePhase_ += envelopeRateStep_;
-    if (!envelopeHolding_ && (envelopePhase_ & 0x80000000u) != 0) {
-        envelopePhase_ &= 0x7fffffffu;
-        if (envelopeStep_ < 15) {
-            ++envelopeStep_;
-            const bool attack = (envelopeShape_ & 0x04) != 0;
-            envelopeLevel_ = attack ? envelopeStep_ : 15 - envelopeStep_;
-        } else if ((envelopeShape_ & 0x08) == 0) {
-            envelopeLevel_ = 0;
-            envelopeHolding_ = true;
-        } else if ((envelopeShape_ & 0x01) != 0) {
-            if ((envelopeShape_ & 0x02) != 0) envelopeLevel_ = 15 - envelopeLevel_;
-            envelopeHolding_ = true;
-        } else {
-            if ((envelopeShape_ & 0x02) != 0) envelopeShape_ ^= 0x04;
-            envelopeStep_ = 0;
-            envelopeLevel_ = (envelopeShape_ & 0x04) != 0 ? 0 : 15;
+    if (!envelopeHolding_) {
+        Word steps = envelopeWholeSteps_ + pendingEnvelopeSteps_;
+        pendingEnvelopeSteps_ = 0;
+        envelopeFraction_ += fractionalClocksPerTick_;
+        envelopeClocks_ += envelopeClocksPerTick_;
+        if (envelopeFraction_ >= sampleRate_) {
+            envelopeFraction_ -= sampleRate_;
+            ++envelopeClocks_;
         }
+        if (envelopeClocks_ >= envelopePeriodClocks_) {
+            envelopeClocks_ -= envelopePeriodClocks_;
+            ++steps;
+        }
+        if (steps)
+            advanceEnvelope(steps);
     }
 
     SignedWord mixed = 0;
@@ -179,7 +216,8 @@ SignedWord Ay38912::renderTick() {
         // Track the audible, mixer-gated channel signal with a ~60 ms follower.
         // This replaces the old static register-volume display and averages tone/noise
         // transitions so the UI can sample it reliably at 10 Hz.
-        const unsigned target = tone && noise ? (level < 8 ? level * 2 : 15) : 0;
+        const Byte meterLevel = envelope && envelopeMask_ == 31 ? level >> 1 : level;
+        const unsigned target = tone && noise ? (meterLevel < 8 ? meterLevel * 2 : 15) : 0;
         const unsigned long targetQ16 = target << 16;
         const long difference = long(targetQ16) - long(activity_[channel]);
         activity_[channel] = static_cast<unsigned long>(long(activity_[channel]) + difference / 4096);
