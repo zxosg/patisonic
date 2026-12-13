@@ -7,6 +7,7 @@
 #include "ay_player.h"
 #include "audio_output.h"
 #include "mixer_profiles.h"
+#include "mod.h"
 #include "synth.h"
 
 static long g_allocs = 0;
@@ -195,6 +196,20 @@ static void testMixer() {
             both == summed;
     }
     CHECK(ayAudible && beeperAudible && mixMatches);
+    full.psg().gain().setTarget(0);
+    for (unsigned i = 0; i < 300; ++i) {
+        AudioSample mixed, isolated;
+        CHECK(full.next(mixed) && beeper.next(isolated));
+        if (i >= 255) CHECK(mixed == isolated);
+    }
+    for (unsigned i = 0; i < 300; ++i) { AudioSample sample; CHECK(ay.next(sample)); }
+    full.psg().gain().setTarget(256);
+    full.beeperGain().setTarget(0);
+    for (unsigned i = 0; i < 700; ++i) {
+        AudioSample mixed, isolated;
+        CHECK(full.next(mixed) && ay.next(isolated));
+        if (i >= 299) CHECK(mixed == isolated);
+    }
 }
 
 static void testMixerProfiles() {
@@ -234,6 +249,18 @@ static void testDeviceContract() {
     for (int q = 1; q <= 84; ++q)
         CHECK(ramp.apply(256, 1) == q);
     CHECK(ramp.apply(256, 1) == 84);
+}
+
+static void testVtxChipMetadata() {
+    Byte file[22] = {0};
+    file[0] = 'a'; file[1] = 'y';
+    file[5] = 0x98; file[6] = 0xc3; file[7] = 0x1b;
+    file[9] = 50;
+    file[12] = 14;
+    VtxHeader header;
+    CHECK(parseVtx(file, sizeof file, header) && header.chip == KPsgChipAy);
+    file[0] = 'y'; file[1] = 'm';
+    CHECK(parseVtx(file, sizeof file, header) && header.chip == KPsgChipYm2149);
 }
 
 static void testRegisterPlaybackEquivalence() {
@@ -302,6 +329,43 @@ static void testFilterPeak() {
     }
 }
 
+static bool readModSample(void* context, AudioSample& sample) {
+    return static_cast<ModPlayer*>(context)->next(sample);
+}
+
+static void testModOutputUnchanged() {
+    Byte mod[1084 + 1024 + 64] = {0};
+    mod[43] = 32;  // sample length in words
+    mod[45] = 64;  // full volume
+    mod[49] = 32;  // loop length in words
+    mod[950] = 1;  // one order
+    memcpy(mod + 1080, "M.K.", 4);
+    for (unsigned voice = 0; voice < 4; ++voice) {
+        Byte* note = mod + 1084 + 4 * voice;
+        note[0] = 1;
+        note[1] = 0xac;
+        note[2] = 0x10;
+    }
+    memset(mod + 2108, 0x80, 32);
+    memset(mod + 2140, 0x7f, 32);
+    const Word baseline[2][2] = {{0xa8766f45, 0xec05c985}, {0x0962b70f, 0x52d219ed}};
+    for (unsigned filtered = 0; filtered < 2; ++filtered) {
+        for (unsigned v = 0; v < 2; ++v) {
+            ModPlayer player;
+            CHECK(player.open(mod, sizeof mod, filtered ? 16000 : 8000));
+            const unsigned gain = gainForPercent(v ? 100 : 2);
+            AudioOutput output(&player, readModSample, filtered != 0, gain);
+            Word hash = 2166136261u;
+            for (int i = 0; i < 8000; ++i) {
+                Byte code;
+                if (!output.next(code, gain)) { hash = 0; break; }
+                hash = (hash ^ code) * 16777619u;
+            }
+            CHECK(hash == baseline[filtered][v]);
+        }
+    }
+}
+
 // Fast-forward must be output-identical to executing the HALT loop.
 static bool ffEquivalent(const Byte* d, unsigned n, unsigned frames) {
     static AyFile f; static AyMachine a, b;
@@ -332,8 +396,10 @@ int main(int argc, char** argv) {
     testMasterGain();
     testDeviceContract();
     testMixerProfiles();
+    testVtxChipMetadata();
     testRegisterPlaybackEquivalence();
     testFilterPeak();
+    testModOutputUnchanged();
     static Byte f[512]; Word n = buildSynthetic(f, true);
     CHECK(ffEquivalent(f, n, 300));
     if (argc > 1) {
