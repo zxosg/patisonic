@@ -8,7 +8,7 @@ enum TPlaybackAction { EPlayAudio, EPauseAudio, EStopAudio };
 
 struct TPlayback
     {
-    TPlayback() : iAction(EPlayAudio), iVolume(100), iPaused(EFalse), iCompleted(EFalse),
+    TPlayback() : iAction(EPlayAudio), iVolume(100), iAyVolume(100), iBeeperVolume(100), iPaused(EFalse), iCompleted(EFalse),
         iElapsedSeconds(0), iTotalSeconds(-1), iFiltered(ETrue)
         { for (TInt i = 0; i < 4; ++i) iChannelLevel[i] = 0; }
     unsigned Rate() const { return iFiltered ? 16000 : 8000; }
@@ -17,6 +17,8 @@ struct TPlayback
     TFileName iPath;
     volatile TInt iAction;
     volatile TInt iVolume;
+    volatile TInt iAyVolume;
+    volatile TInt iBeeperVolume;
     volatile TInt iPaused;
     volatile TInt iCompleted;
     volatile TInt iElapsedSeconds;

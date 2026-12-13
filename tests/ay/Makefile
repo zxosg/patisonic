@@ -11,8 +11,8 @@ build/test_ay: test_ay.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) test_ay.cpp $(SRCS) -o $@
 build/test_ay_san: test_ay.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined test_ay.cpp $(SRCS) -o $@
-build/test_player: test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp | build
-	g++ $(CXXFLAGS) test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp -o $@
+build/test_player: test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp $(SRC)/audio_output.cpp $(SRC)/vtx_engine.cpp | build
+	g++ $(CXXFLAGS) test_player.cpp $(SRCS) $(SRC)/ay_player.cpp $(SRC)/ay38912.cpp $(SRC)/audio_output.cpp $(SRC)/vtx_engine.cpp -o $@
 build/ay_trace: ay_trace.cpp $(SRCS) | build
 	g++ $(CXXFLAGS) ay_trace.cpp $(SRCS) -o $@
 build:

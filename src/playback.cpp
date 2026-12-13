@@ -29,8 +29,7 @@ bool ReadSample(void* player, Sample& sample)
     return static_cast<Player*>(player)->next(sample);
     }
 
-static void ApplyDriverVolume(RDevSound& sound, TSoundCaps& caps,
-                              TInt percent, RFile& log)
+static void SetDriverReferenceVolume(RDevSound& sound, TSoundCaps& caps, RFile& log)
     {
     TSoundConfig config;
     sound.Config(config);
@@ -38,41 +37,28 @@ static void ApplyDriverVolume(RDevSound& sound, TSoundCaps& caps,
     if ((modes & KCapsVolumeByValue) && caps().iMaxVolume > 0)
         {
         config().iVolume = EVolumeByValue;
-        config().iVolumeValue = percent == 0 ? 0 :
-            Max(1, (percent * caps().iMaxVolume + 50) / 100);
+        config().iVolumeValue = caps().iMaxVolume;
         }
     else
         {
-        const TSoundVolume presets[] = {EVolumeNone, EVolumeSoft, EVolumeMedium, EVolumeLoud};
-        const TUint flags[] = {KCapsVolumeNone, KCapsVolumeSoft, KCapsVolumeMedium, KCapsVolumeLoud};
-        TInt best = -1;
-        TInt distance = 101;
-        for (TInt i = 0; i < 4; ++i)
-            {
-            const TInt delta = percent - i * 100 / 3;
-            const TInt gap = delta < 0 ? -delta : delta;
-            if ((modes & flags[i]) && (percent == 0 ? i == 0 : i != 0) && gap < distance)
-                {
-                best = i;
-                distance = gap;
-                }
-            }
-        if (best < 0 || (percent == 0 && best != 0))
-            {
-            Checkpoint(log, _L8("Requested driver volume unavailable\r\n"));
+        if (modes & KCapsVolumeLoud)
+            config().iVolume = EVolumeLoud;
+        else if (modes & KCapsVolumeMedium)
+            config().iVolume = EVolumeMedium;
+        else if (modes & KCapsVolumeSoft)
+            config().iVolume = EVolumeSoft;
+        else
             return;
-            }
-        config().iVolume = presets[best];
         }
     const TInt error = sound.SetConfig(config);
     TBuf8<96> line;
-    line.Format(_L8("Driver volume %d%% mode %d value %d result %d\r\n"),
-                percent, TInt(config().iVolume), config().iVolumeValue, error);
+    line.Format(_L8("Driver reference volume mode %d value %d result %d\r\n"),
+                TInt(config().iVolume), config().iVolumeValue, error);
     Checkpoint(log, line);
     }
 
 static TInt PlayTrack(RFile& log, void* player, NextSample next,
-                      TPlayback& state, TInt chunkLimit = 0)
+                      TPlayback& state, TInt chunkLimit = 0, AyPlayer* ay = 0)
     {
     RDevSound sound;
     TInt error = sound.Open();
@@ -96,10 +82,10 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
     Checkpoint(log, details);
     config().iAlawBufferSize = 4 * KChunk;
     error = sound.SetConfig(config);
-    TInt appliedVolume = state.Percent();
     if (error == KErrNone)
         {
-        ApplyDriverVolume(sound, caps, appliedVolume, log);
+        // Keep the coarse hardware gain fixed and attenuate PCM before A-law encoding.
+        SetDriverReferenceVolume(sound, caps, log);
         error = sound.PreparePlayAlawBuffer();
         }
     if (error != KErrNone)
@@ -117,20 +103,13 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
         }
 
     Checkpoint(log, state.iFiltered ? _L8("Filtered audio\r\n") : _L8("Direct audio\r\n"));
-    const unsigned unityGain = 256;
-    AudioOutput output(player, next, state.iFiltered, unityGain);
+    AudioOutput output(player, next, state.iFiltered, gainForPercent(state.Percent()));
     TInt chunk = 0;
     TInt largestBlock = 0;
     TInt minimumFree = User::Heap().Available(largestBlock);
     TUint longestRender = 0, longestWait = 0;
     while (state.iAction != EStopAudio && (chunkLimit == 0 || chunk < chunkLimit))
         {
-        const TInt requestedVolume = state.Percent();
-        if (requestedVolume != appliedVolume)
-            {
-            ApplyDriverVolume(sound, caps, requestedVolume, log);
-            appliedVolume = requestedVolume;
-            }
         if (state.iAction == EPauseAudio)
             {
             // Stop producing samples while the already queued hardware buffer drains.
@@ -139,11 +118,14 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
             continue;
             }
         state.iPaused = EFalse;
+        const unsigned masterGain = gainForPercent(state.Percent());
+        if (ay)
+            ay->setMix(gainForPercent(state.iAyVolume), gainForPercent(state.iBeeperVolume));
         const TUint renderStart = User::TickCount();
         TBuf8<KChunk> audio;
         Byte encoded;
-        while (audio.Length() < KChunk && output.next(encoded, unityGain))
-            audio.Append(requestedVolume == 0 ? TUint8(KAlawSilence) : encoded);
+        while (audio.Length() < KChunk && output.next(encoded, masterGain))
+            audio.Append(encoded);
         if (audio.Length() == 0)
             break;
         while (audio.Length() < KChunk)
@@ -373,7 +355,7 @@ static TInt PlayAy(RFile& log, const TDesC8& input, TPlayback& state)
                      song ? Word(song - 1) : kAyDefaultSong))
         {
         state.iTotalSeconds = player->lengthFrames() ? (player->lengthFrames() + 25) / 50 : -1;
-        error = PlayTrack(log, player, ReadSample<AyPlayer>, state);
+        error = PlayTrack(log, player, ReadSample<AyPlayer>, state, 0, player);
         }
     player->~AyPlayer();
     User::Free(memory);

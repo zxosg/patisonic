@@ -5,6 +5,10 @@
 
 typedef bool (*NextSample)(void*, Sample&);
 
+inline unsigned gainForPercent(unsigned percent) {
+    return (percent * 256 + 50) / 100;
+}
+
 class AudioOutput {
 public:
     AudioOutput(void* source, NextSample next, bool filtered, unsigned gain);

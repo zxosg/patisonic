@@ -2,13 +2,14 @@
 
 namespace {
 const Word kMaxFrames = 20 * 60 * 50;                 // cap for songs of unknown length, as MOD/SQT
+const Word kBeeperAmplitude = 8192;
 const Word kFadeSeconds = 2;                          // Q3b: fixed fade after the declared length
 const Byte kRegisterMask[14] = {0xFF, 0x0F, 0xFF, 0x0F, 0xFF, 0x0F, 0x1F, 0xFF, 0x1F, 0x1F, 0x1F, 0xFF, 0xFF, 0x0F};
 }
 
 AyPlayer::AyPlayer() : tap_(0), tapContext_(0), channels_(0), sliceQ16_(0), spectrumStep_(0), cpcStep_(0),
                        gain_(0), gainStep_(0), rate_(0), sample_(0), endFrames_(0), length_(0), fadeLeft_(0),
-                       open_(false), failed_(false), cpcApplied_(false), fading_(false) {
+                       ayGain_(256), beeperGain_(256), beeperHigh_(0), beeperDc_(0), open_(false), failed_(false), cpcApplied_(false), fading_(false) {
     fillArray(image_, Byte(0));
 }
 
@@ -30,6 +31,11 @@ bool AyPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int
     spectrumStep_ = divideWide(Wide(AyMachine::kSpectrumCpuHz) << 16, rate);
     cpcStep_ = divideWide(Wide(AyMachine::kCpcCpuHz) << 16, rate);
     sliceQ16_ = 0;
+    beeperHigh_ = 0;
+    beeperDc_ = 0;
+    const Word clocks = static_cast<Word>(spectrumStep_ >> 16);
+    beeperScale_[0] = divideWide(Wide(kBeeperAmplitude) << 16, clocks);
+    beeperScale_[1] = divideWide(Wide(kBeeperAmplitude) << 16, clocks + 1);
     sample_ = 0;
     length_ = info.length;
     endFrames_ = info.length ? info.length : kMaxFrames;
@@ -71,6 +77,18 @@ void AyPlayer::applyWrites() {
     }
 }
 
+SignedWord AyPlayer::renderBeeper(Word target, Word width) {
+    const Word high = machine_.beeperHighClocks(target);
+    const Word duty = high - beeperHigh_;
+    beeperHigh_ = high;
+    const Word clocks = static_cast<Word>(spectrumStep_ >> 16);
+    const Word level = duty == width ? kBeeperAmplitude :
+        (duty * beeperScale_[width != clocks]) >> 16;
+    // A constant pin level should settle to silence. Keep fractional state so quiet tails decay.
+    beeperDc_ += (static_cast<SignedWord>(level << 16) - beeperDc_) / 512;
+    return static_cast<SignedWord>(level) - ((beeperDc_ + 32768) >> 16);
+}
+
 bool AyPlayer::next(Sample& sample) {
     if (!open_)
         return false;
@@ -79,12 +97,18 @@ bool AyPlayer::next(Sample& sample) {
     if (fading_ && fadeLeft_ == 0)
         return false;
     // Slice end in T-states, Q16.16 carry: the long-term rate is exact, instruction overshoot is absorbed.
+    const Word previousTarget = static_cast<Word>(sliceQ16_ >> 16);
     sliceQ16_ += machine_.cpcMode() ? cpcStep_ : spectrumStep_;
     const Word target = static_cast<Word>(sliceQ16_ >> 16);
     while (!machine_.runUntil(target))
         applyWrites();                                 // write ring nearly full: drain and continue
     applyWrites();
-    sample = ay_.renderSample();
+    SignedWord mixed = ay_.renderSample();
+    if (ayGain_ != 256)
+        mixed = mixed * static_cast<SignedWord>(ayGain_) / 256;
+    if (machine_.beeperActive())
+        mixed += renderBeeper(target, target - previousTarget) * static_cast<SignedWord>(beeperGain_) / 256;
+    sample = static_cast<Sample>(mixed < -32768 ? -32768 : mixed > 32767 ? 32767 : mixed);
     if (fading_) {
         sample = static_cast<Sample>((static_cast<int>(sample) * static_cast<int>(gain_ >> 16)) >> 16);
         gain_ -= gainStep_;

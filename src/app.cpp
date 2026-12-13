@@ -9,6 +9,7 @@
 #include <eikbtpan.h>
 #include <eiklbbut.h>
 #include <eikedwin.h>
+#include <eikmfne.h>
 #include <eikmenup.h>
 #include <eikmenu.hrh>
 #include <eiktxlbx.h>
@@ -1091,6 +1092,11 @@ struct TPlayerSettings
     TText iPath[256];
     };
 
+struct TPlayerMixSettings
+    {
+    TInt iAyVolume, iBeeperVolume;
+    };
+
 void CMusicUi::LoadSettings()
     {
     RFs& fs = iEikonEnv->FsSession();
@@ -1105,11 +1111,24 @@ void CMusicUi::LoadSettings()
         return;
         }
     const TPlayerSettings& settings = data();
-    if (settings.iVersion < 1 || settings.iVersion > 4 ||
+    if (settings.iVersion < 1 || settings.iVersion > 5 ||
         settings.iLength < 0 || settings.iLength > 256)
         {
         CleanupStack::PopAndDestroy();
         return;
+        }
+    if (settings.iVersion >= 5)
+        {
+        TPckgBuf<TPlayerMixSettings> mix;
+        if (file.Read(mix) != KErrNone || mix.Length() != sizeof(TPlayerMixSettings))
+            {
+            CleanupStack::PopAndDestroy();
+            return;
+            }
+        if (mix().iAyVolume >= 0 && mix().iAyVolume <= 100)
+            iState.iAyVolume = mix().iAyVolume;
+        if (mix().iBeeperVolume >= 0 && mix().iBeeperVolume <= 100)
+            iState.iBeeperVolume = mix().iBeeperVolume;
         }
     if (settings.iVersion == 1)
         {
@@ -1157,7 +1176,7 @@ void CMusicUi::SaveSettings()
     TPckgBuf<TPlayerSettings> data;
     TPlayerSettings& settings = data();
     Mem::FillZ(&settings, sizeof(settings));
-    settings.iVersion = 4;
+    settings.iVersion = 5;
     settings.iVolume = iState.iVolume;
     settings.iFiltered = iState.iFiltered;
     settings.iShuffle = (iShuffle ? 1 : 0) | (iAlwaysOnTop ? 2 : 0);
@@ -1169,7 +1188,11 @@ void CMusicUi::SaveSettings()
     _LIT(KTempSettings, "C:\\System\\Data\\PatiSonic.tmp");
     RFile file;
     if (file.Replace(fs, KTempSettings, EFileWrite) != KErrNone) return;
+    TPckgBuf<TPlayerMixSettings> mix;
+    mix().iAyVolume = iState.iAyVolume;
+    mix().iBeeperVolume = iState.iBeeperVolume;
     TInt error = file.Write(data);
+    if (error == KErrNone) error = file.Write(mix);
     if (error == KErrNone) error = SavePlaylist(file);
     if (error == KErrNone) error = file.Flush();
     file.Close();
@@ -1443,6 +1466,29 @@ private:
     const TDesC& iSearch;
     TBool iRemove;
     mutable TFileName iRowText;
+    };
+
+class CVolumeMixerDialog : public CEikDialog
+    {
+public:
+    explicit CVolumeMixerDialog(TPlayback& state) : iState(state) {}
+private:
+    CEikNumberEditor* Editor(TInt id) { return static_cast<CEikNumberEditor*>(Control(id)); }
+    void PreLayoutDynInitL()
+        {
+        Editor(KMixerAy)->SetNumber(iState.iAyVolume);
+        Editor(KMixerBeeper)->SetNumber(iState.iBeeperVolume);
+        }
+    TBool OkToExitL(TInt button)
+        {
+        if (button == EEikBidOk)
+            {
+            iState.iAyVolume = Editor(KMixerAy)->Number();
+            iState.iBeeperVolume = Editor(KMixerBeeper)->Number();
+            }
+        return ETrue;
+        }
+    TPlayback& iState;
     };
 
 class CPlaylistTextDialog : public CEikDialog
@@ -1951,6 +1997,12 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerStop: Stop(); break;
         case EPlayerVolumeDown: iState.ChangeVolume(-1); break;
         case EPlayerVolumeUp: iState.ChangeVolume(1); break;
+        case EPlayerVolumeMixer:
+            {
+            CVolumeMixerDialog* dialog = new(ELeave) CVolumeMixerDialog(iState);
+            dialog->ExecuteLD(R_PLAYER_VOLUME_MIXER);
+            break;
+            }
         case EPlayerQuality:
             if (Active())
                 iEikonEnv->InfoMsg(_L("Stop before changing the audio mode."));

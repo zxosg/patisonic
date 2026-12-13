@@ -85,6 +85,27 @@ static void testSynthetic() {
     CHECK(machine->pendingWrites() <= AyMachine::kRingSize - 1);
 }
 
+static void testBeeperEdges() {
+    Byte f[512];
+    const Word n = buildSynthetic(f, false);
+    // LD A,0x10 / OUT (0xFE),A / XOR A / OUT (0xFE),A.
+    const Byte code[] = {0x3E, 0x10, 0xD3, 0xFE, 0xAF, 0xD3, 0xFE};
+    memcpy(f + 0x80, code, sizeof code);
+    AyFile file;
+    CHECK(file.open(f, n) == kAyOk);
+    Word warnings = 0;
+    CHECK(machine->load(file, 0, &warnings) == kAyOk);
+    machine->cpuForTest().setRegPC(0x8000);
+    CHECK(!machine->beeperActive());
+    CHECK(machine->runUntil(13) && machine->clock() == 18);
+    CHECK(machine->beeperActive() && machine->beeperHighClocks(13) == 0);
+    CHECK(machine->runUntil(15) && machine->beeperHighClocks(15) == 1);
+    CHECK(machine->runUntil(28) && machine->clock() == 33);
+    CHECK(machine->beeperHighClocks(28) == 14 && machine->beeperHighClocks(33) == 15);
+    CHECK(machine->pendingWrites() == 0);
+    CHECK(machine->load(file, 0, &warnings) == kAyOk && !machine->beeperActive());
+}
+
 static void testCpc() {
     static Byte f[512];
     Word n = buildSynthetic(f, false);
@@ -193,6 +214,7 @@ int main(int argc, char** argv) {
     machine = &instance;
     testSynthetic();
     testCpc();
+    testBeeperEdges();
     testParserLimits();
     static Byte f[512];
     Word n = buildSynthetic(f, true);

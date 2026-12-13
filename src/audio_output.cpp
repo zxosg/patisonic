@@ -69,9 +69,7 @@ bool AudioOutput::next(Byte& alaw, unsigned targetGain) {
     else if (gain_ > targetGain)
         gain_ -= gain_ - targetGain > 2 ? 2 : gain_ - targetGain;
 
-    pcm = pcm * int(gain_) / 256;
-    // Soft-knee limiter: the increased master gain should lift quiet tracks
-    // without turning louder peaks into flat-topped A-law samples.
+    // Shape peaks before master attenuation so the volume ratio stays linear.
     if (pcm > 24576)
         pcm = 24576 + ((pcm - 24576) >> 3);
     else if (pcm < -24576)
@@ -80,6 +78,7 @@ bool AudioOutput::next(Byte& alaw, unsigned targetGain) {
         pcm = 32767;
     else if (pcm < -32768)
         pcm = -32768;
+    pcm = pcm * int(gain_) / 256;
     alaw = gain_ == 0 ? Byte(Silence) : encodeAlaw(Sample(pcm));
     return true;
 }

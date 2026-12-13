@@ -47,6 +47,9 @@ public:
     Word frames() const { return frames_; }
     bool cpcMode() const { return cpc_; }
     bool spectrumMode() const { return spectrum_; }
+    bool beeperActive() const { return beeperActive_; }
+    // Cumulative high T-states at the most recent runUntil() target. The last OUT may be past the target.
+    Word beeperHighClocks(Word target) const;
     Word cpuHz() const { return cpc_ ? kCpcCpuHz : kSpectrumCpuHz; }
     Word ayClockHz() const { return cpc_ ? kCpcAyHz : kSpectrumAyHz; }
     Word framePeriod() const { return period_; }
@@ -93,7 +96,8 @@ private:
     AyWrite ring_[kRingSize];
     Word head_, tail_;
     Word clock_, frames_, nextFrame_, frameStart_, period_;
-    bool haveFrame_, spectrum_, cpc_, beeper_, fastForward_;
+    Word beeperEdge_, beeperHigh_;
+    bool haveFrame_, spectrum_, cpc_, beeper_, beeperActive_, fastForward_;
     Byte ayRegister_, cpcLatch_;
     Z80 cpu_;
 };

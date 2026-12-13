@@ -2,7 +2,8 @@
 
 AyMachine::AyMachine() : head_(0), tail_(0), clock_(0), frames_(0), nextFrame_(kSpectrumCpuHz / kFramesPerSecond), frameStart_(0),
                          period_(kSpectrumCpuHz / kFramesPerSecond),
-                         haveFrame_(false), spectrum_(false), cpc_(false), beeper_(false), fastForward_(true), ayRegister_(0),
+                         beeperEdge_(0), beeperHigh_(0), haveFrame_(false), spectrum_(false), cpc_(false),
+                         beeper_(false), beeperActive_(false), fastForward_(true), ayRegister_(0),
                          cpcLatch_(0), cpu_(this) {
     for (Word i = 0; i < 65536; ++i)
         ram_[i] = 0;
@@ -59,7 +60,8 @@ AyStatus AyMachine::load(const AyFile& file, Word songIndex, Word* warnings) {
     head_ = tail_ = 0;
     clock_ = frames_ = frameStart_ = 0;
     haveFrame_ = false;
-    spectrum_ = cpc_ = beeper_ = false;
+    spectrum_ = cpc_ = beeper_ = beeperActive_ = false;
+    beeperEdge_ = beeperHigh_ = 0;
     ayRegister_ = cpcLatch_ = 0;
     period_ = kSpectrumCpuHz / kFramesPerSecond;
     nextFrame_ = period_;
@@ -136,11 +138,22 @@ void AyMachine::ayWrite(Byte value) {
     head_ = (head_ + 1) & (kRingSize - 1);
 }
 
+Word AyMachine::beeperHighClocks(Word target) const {
+    const SignedWord sinceEdge = static_cast<SignedWord>(target - beeperEdge_);
+    // runUntil() can overshoot by one instruction, which can issue at most one OUT.
+    // Before that OUT, the pin had the opposite level.
+    return beeperHigh_ + (beeper_ != (sinceEdge < 0) ? static_cast<Word>(sinceEdge) : 0);
+}
+
 void AyMachine::outPortSlow(uint16_t port, uint8_t value) {
     if ((port & 0xFF) == 0xFE && !cpc_) {
         Byte bit = value & 0x10;
         if (bit != (beeper_ ? 0x10 : 0)) {
+            if (beeper_)
+                beeperHigh_ += clock_ - beeperEdge_;
+            beeperEdge_ = clock_;
             beeper_ = bit != 0;
+            beeperActive_ = true;
             spectrum_ = true;
         }
     } else {

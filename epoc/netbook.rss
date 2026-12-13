@@ -4,6 +4,7 @@ NAME NBMU
 #include <eikdialg.rh>
 #include <eiklbx.rh>
 #include <eikedwin.rh>
+#include <eikmfne.rh>
 #include <eikcmbut.rh>
 #include <eiklabel.rh>
 #include <eikctrls.hrh>
@@ -54,6 +55,7 @@ RESOURCE MENU_PANE r_music_settings
     {
     items =
         {
+        MENU_ITEM { command=EPlayerVolumeMixer; txt="Volume mixer..."; },
         MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
@@ -130,4 +132,18 @@ RESOURCE DIALOG r_playlist_search
     buttons = R_EIK_BUTTONS_CANCEL_OK;
     items = { DLG_LINE { type = EEikCtEdwin; id = KPlaylistText;
         control = EDWIN { width = 24; maxlength = 64; }; } };
+    }
+
+RESOURCE DIALOG r_player_volume_mixer
+    {
+    flags = EEikDialogFlagWait;
+    title = "AY playback mixer";
+    buttons = R_EIK_BUTTONS_CANCEL_OK;
+    items =
+        {
+        DLG_LINE { type = EEikCtNumberEditor; id = KMixerAy; prompt = "AY (%)";
+            control = NUMBER_EDITOR { min = 0; max = 100; }; },
+        DLG_LINE { type = EEikCtNumberEditor; id = KMixerBeeper; prompt = "Beeper (%)";
+            control = NUMBER_EDITOR { min = 0; max = 100; }; }
+        };
     }
