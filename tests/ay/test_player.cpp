@@ -251,6 +251,23 @@ static void testDeviceContract() {
     CHECK(ramp.apply(256, 1) == 84);
 }
 
+static void testPsgResolution() {
+    PsgPreferences preferences;
+    const PsgSource vtx(1987654, KPsgChipYm2149);
+    CHECK(resolvePsg(preferences, vtx).effective == KPsgChipYm2149);
+    CHECK(resolvePsg(preferences, vtx).clockHz == 1987654);
+    preferences.requested = KPsgChipAy;
+    const PsgConfiguration forced = resolvePsg(preferences, vtx);
+    CHECK(forced.effective == KPsgChipAy && forced.detected == KPsgChipYm2149 && forced.reason == KPsgOverride);
+    preferences.clock = KPsgClockCpc;
+    CHECK(resolvePsg(preferences, vtx).effective == KPsgChipAy && resolvePsg(preferences, vtx).clockHz == 1000000);
+    preferences.requested = KPsgChipUnknown;
+    preferences.fallback = KPsgChipYm2149;
+    CHECK(resolvePsg(preferences, PsgSource(1773400)).reason == KPsgFallback);
+    CHECK(resolvePsg(preferences, PsgSource(1773400)).effective == KPsgChipYm2149);
+    CHECK(resolvePsg(preferences, PsgSource(1773400, KPsgChipUnknown, KPsgChipAy, KPsgMachine)).effective == KPsgChipAy);
+}
+
 static void testVtxChipMetadata() {
     Byte file[22] = {0};
     file[0] = 'a'; file[1] = 'y';
@@ -285,7 +302,7 @@ static void testRegisterPlaybackEquivalence() {
     static AyPlayer ay;
     CHECK(ay.open(file, size, 8000, 0));
     ay.psg().gain().reset(256);
-    CHECK(vtx.psg().chip() == KPsgChipAy && ym.psg().chip() == KPsgChipUnknown);
+    CHECK(vtx.psg().chip() == KPsgChipAy && ym.psg().chip() == KPsgChipAy);
     bool matches = true;
     for (int i = 0; i < 160; ++i) {
         if (i == 10) {
@@ -396,6 +413,7 @@ int main(int argc, char** argv) {
     testMasterGain();
     testDeviceContract();
     testMixerProfiles();
+    testPsgResolution();
     testVtxChipMetadata();
     testRegisterPlaybackEquivalence();
     testFilterPeak();

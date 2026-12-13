@@ -25,7 +25,7 @@ Word phaseStep(Word clock, Word sampleRate,
 } // namespace
 
 void Ay38912::reset(Word clockHz, Word sampleRate, PsgChip chip) {
-    chip_ = chip;
+    config_ = resolvePsg(PsgPreferences(), PsgSource(clockHz ? clockHz : 1773400, chip));
     gainStep_ = sampleRate >= 16000 ? 1 : 2;
     clockHz_ = clockHz ? clockHz : 1773400;
     sampleRate_ = (sampleRate ? sampleRate : 22050) * kOversample;
@@ -45,6 +45,12 @@ void Ay38912::reset(Word clockHz, Word sampleRate, PsgChip chip) {
     envelopeHolding_ = false;
     dcLevel_ = 0;
     updateSteps();
+}
+
+void Ay38912::configure(const PsgPreferences& preferences, const PsgSource& source, Word rate) {
+    const PsgConfiguration resolved = resolvePsg(preferences, source);
+    reset(resolved.clockHz, rate, resolved.effective);
+    config_ = resolved;
 }
 
 void Ay38912::updateSteps() {

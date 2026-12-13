@@ -313,10 +313,10 @@ void Pt3Engine::tick(Byte* r, bool& shapeWritten) {
 }
 
 Pt3Player::Pt3Player(const Pt3Module& module, unsigned sampleRate,
-                     volatile int* channelLevels)
+                     volatile int* channelLevels, const PsgPreferences& preferences)
     : engine_(module), sampleRate_(sampleRate), accumulator_(0),
       primed_(false), playing_(true), lastShape_(0), channelLevels_(channelLevels) {
-    ay_.reset(1773400, sampleRate_);
+    ay_.configure(preferences, PsgSource(1773400), sampleRate_);
 }
 
 bool Pt3Player::next(AudioSample& sample) {

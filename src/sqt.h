@@ -51,7 +51,7 @@ private:
 
 class SqtPlayer {
 public:
-    SqtPlayer(const SqtModule& module, unsigned rate, volatile int* channels);
+    SqtPlayer(const SqtModule& module, unsigned rate, volatile int* channels, const PsgPreferences& preferences = PsgPreferences());
     bool next(AudioSample& sample);
     Ay38912& psg() { return ay_; }
 private:

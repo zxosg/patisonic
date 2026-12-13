@@ -2,6 +2,7 @@
 #define NETBOOK_VTX_ENGINE_H
 
 #include "sound_devices.h"
+#include "psg_config.h"
 
 typedef unsigned char Byte;
 typedef signed char SignedByte;
@@ -34,12 +35,12 @@ void fillArray(T (&data)[N], T value) {
         data[i] = value;
 }
 
-enum PsgChip { KPsgChipUnknown, KPsgChipAy, KPsgChipYm2149 };
-
 class Ay38912 {
 public:
     void reset(Word clockHz, Word sampleRate, PsgChip chip = KPsgChipUnknown);
-    PsgChip chip() const { return chip_; }
+    void configure(const PsgPreferences& preferences, const PsgSource& source, Word sampleRate);
+    PsgChip chip() const { return config_.effective; }
+    const PsgConfiguration& configuration() const { return config_; }
     GainRamp& gain() { return gain_; }
     // forceEnvelopeRestart: every register 13 write restarts the envelope (YM semantics).
     void writeRegisters(const Byte* registers,
@@ -61,7 +62,7 @@ private:
     void restartEnvelope(Byte shape);
     void updateSteps();
     SignedWord renderTick();
-    PsgChip chip_;
+    PsgConfiguration config_;
     GainRamp gain_;
     unsigned gainStep_;
     Word clockHz_;
@@ -118,9 +119,9 @@ bool parseYm(const Byte* data, unsigned size, RegisterTrack& track);
 class VtxPlayer {
 public:
     VtxPlayer(const VtxHeader& header, const Byte* registers, unsigned sampleRate,
-              volatile int* channelLevels = 0);
+              volatile int* channelLevels = 0, const PsgPreferences& preferences = PsgPreferences());
     VtxPlayer(const RegisterTrack& track, unsigned sampleRate,
-              volatile int* channelLevels = 0);
+              volatile int* channelLevels = 0, const PsgPreferences& preferences = PsgPreferences());
     bool next(AudioSample& sample);
     Ay38912& psg() { return ay_; }
 

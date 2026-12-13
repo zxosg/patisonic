@@ -9,7 +9,7 @@ unsigned word(const Byte* data) {
 }
 }
 
-bool StcPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int* channels) {
+bool StcPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, const PsgPreferences& preferences) {
     if (!data || size < 128 || size > 65535 || !data[0] || !rate) return false;
     const unsigned positions = word(data + 1);
     const unsigned ornaments = word(data + 3);
@@ -52,7 +52,7 @@ bool StcPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile in
     order_ = row_ = hold_ = 0;
     shape_ = envelopePeriod_ = 0;
     failed_ = shapeWritten_ = false;
-    ay_.reset(1773400, rate);
+    ay_.configure(preferences, PsgSource(1773400), rate);
     return loadPattern();
 }
 

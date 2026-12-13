@@ -11,7 +11,7 @@ class AyPlayer {
 public:
     AyPlayer();
     // data must stay valid while playing. rate is the output sample rate in Hz (non-zero).
-    bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song = kAyDefaultSong);
+    bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song = kAyDefaultSong, const PsgPreferences& preferences = PsgPreferences());
     // Renders one output sample; false when the song ends. After the declared length (or the 20-minute cap when the
     // length is 0) the output fades linearly to silence over a fixed 2 s while the machine keeps running.
     bool next(AudioSample& sample);
@@ -32,6 +32,7 @@ private:
     AyFile file_;
     AyMachine machine_;
     Ay38912 ay_;
+    PsgPreferences preferences_;
     Byte image_[14];
     Tap tap_;
     void* tapContext_;

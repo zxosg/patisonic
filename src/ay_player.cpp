@@ -14,7 +14,7 @@ AyPlayer::AyPlayer() : tap_(0), tapContext_(0), channels_(0), sliceQ16_(0), spec
     fillArray(image_, Byte(0));
 }
 
-bool AyPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song) {
+bool AyPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int* channels, Word song, const PsgPreferences& preferences) {
     open_ = false;
     failed_ = true;
     if (!data || !rate || rate > 192000 || size > kAyMaxFileSize)
@@ -47,7 +47,8 @@ bool AyPlayer::open(const Byte* data, unsigned size, unsigned rate, volatile int
     fillArray(image_, Byte(0));
     image_[7] = 0xFF;                                  // all channels off until the song writes R7
     cpcApplied_ = false;
-    ay_.reset(AyMachine::kSpectrumAyHz, rate);
+    preferences_ = preferences;
+    ay_.configure(preferences_, PsgSource(AyMachine::kSpectrumAyHz, KPsgChipUnknown, KPsgChipAy, KPsgMachine), rate);
     ay_.writeRegisters(image_, false);
     open_ = true;
     failed_ = false;
@@ -68,7 +69,7 @@ void AyPlayer::applyWrites() {
     }
     if (machine_.cpcMode() && !cpcApplied_) {
         cpcApplied_ = true;                            // CPC AY runs at 1 MHz: re-clock the chip, keep the image
-        ay_.reset(AyMachine::kCpcAyHz, rate_);
+        ay_.configure(preferences_, PsgSource(AyMachine::kCpcAyHz, KPsgChipUnknown, KPsgChipAy, KPsgMachine), rate_);
         any = true;
     }
     if (any) {

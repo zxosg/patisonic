@@ -307,9 +307,9 @@ void SqtEngine::tick(Byte* r, bool& shapeWritten) {
     r[13] = shapeWritten ? static_cast<Byte>(pendingShape_) : 0;
 }
 
-SqtPlayer::SqtPlayer(const SqtModule& module, unsigned rate, volatile int* channels)
+SqtPlayer::SqtPlayer(const SqtModule& module, unsigned rate, volatile int* channels, const PsgPreferences& preferences)
     : engine_(module), rate_(rate), phase_(rate), lastShape_(0), channels_(channels) {
-    ay_.reset(1773400, rate);
+    ay_.configure(preferences, PsgSource(1773400), rate);
 }
 
 bool SqtPlayer::next(AudioSample& sample) {

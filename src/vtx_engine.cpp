@@ -54,21 +54,21 @@ bool parseVtx(const Byte* data, unsigned size, VtxHeader& header) {
 }
 
 VtxPlayer::VtxPlayer(const VtxHeader& header, const Byte* registers, unsigned sampleRate,
-                     volatile int* channelLevels)
+                     volatile int* channelLevels, const PsgPreferences& preferences)
     : registers_(registers), frames_(divideWide(header.registerBytes, 14)), frame_(0),
       rate_(header.rate), sampleRate_(sampleRate), accumulator_(0), stride_(14), planar_(true), lastShape_(0),
       playing_(true), channelLevels_(channelLevels) {
-    ay_.reset(header.clock, sampleRate_, header.chip);
+    ay_.configure(preferences, PsgSource(header.clock, header.chip), sampleRate_);
     loadFrame();
 }
 
 VtxPlayer::VtxPlayer(const RegisterTrack& track, unsigned sampleRate,
-                     volatile int* channelLevels)
+                     volatile int* channelLevels, const PsgPreferences& preferences)
     : registers_(track.data), frames_(track.frames), frame_(0),
       rate_(track.rate), sampleRate_(sampleRate), accumulator_(0),
       stride_(track.stride), planar_(track.planar), lastShape_(0), playing_(true),
       channelLevels_(channelLevels) {
-    ay_.reset(track.clock, sampleRate_);
+    ay_.configure(preferences, PsgSource(track.clock), sampleRate_);
     loadFrame();
 }
 
