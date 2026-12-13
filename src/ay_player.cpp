@@ -64,16 +64,21 @@ void AyPlayer::applyWrites() {
             continue;                                  // R14/R15 are I/O ports
         image_[w.reg] = w.value & kRegisterMask[w.reg];
         any = true;
-        if (w.reg == 13)
+        if (w.reg == 13) {
+            ay_.writeEnvelopeShape(w.value);
             restart = true;
+        }
     }
     if (machine_.cpcMode() && !cpcApplied_) {
         cpcApplied_ = true;                            // CPC AY runs at 1 MHz: re-clock the chip, keep the image
         ay_.configure(preferences_, PsgSource(AyMachine::kCpcAyHz, KPsgChipUnknown, KPsgChipAy, KPsgMachine), rate_);
+        if (restart) ay_.writeEnvelopeShape(image_[13]);
         any = true;
     }
     if (any) {
-        ay_.writeRegisters(image_, restart);
+        // The writes were already delivered in order at this synthesis boundary.
+        // If a CPC mode transition rebuilt the renderer, restore its register image.
+        ay_.writeRegisters(image_);
         if (tap_)
             tap_(tapContext_, sample_, image_, restart);
     }

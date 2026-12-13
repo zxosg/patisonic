@@ -53,6 +53,7 @@ public:
         directValue_[voice] = value < 0 ? 0 : value > KPsgVoiceAmplitude ? KPsgVoiceAmplitude : value;
     }
     unsigned channelLevel(unsigned voice) const;
+    void writeEnvelopeShape(Byte shape) { registers_[13] = shape & 0x0f; restartEnvelope(shape); }
     void restartEnvelopeNow() { restartEnvelope(registers_[13]); }
     // Sync-buzzer: restart the envelope with an explicit shape without changing register 13.
     void restartEnvelopeShape(Byte shape) { restartEnvelope(shape); }
