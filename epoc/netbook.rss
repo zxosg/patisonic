@@ -4,6 +4,7 @@ NAME NBMU
 #include <eikdialg.rh>
 #include <eiklbx.rh>
 #include <eikedwin.rh>
+#include <eikfsel.rh>
 #include <eikmfne.rh>
 #include <eikcmbut.rh>
 #include <eiklabel.rh>
@@ -189,8 +190,13 @@ RESOURCE DIALOG r_playlist_folder
     flags = EEikDialogFlagWait;
     title = "Add folder";
     buttons = R_EIK_BUTTONS_CANCEL_OK;
-    items = { DLG_LINE { type = EEikCtEdwin; id = KPlaylistText; prompt = "Folder path:";
-        control = EDWIN { width = 32; maxlength = 256; }; } };
+    items =
+        {
+        DLG_LINE { type = EEikCtDriveNameSel; id = KPlaylistDrive; prompt = "Disk:";
+            control = DRIVENAMESELECTOR {}; },
+        DLG_LINE { type = EEikCtFolderNameSel; id = KPlaylistFolder; prompt = "Folder:";
+            control = FOLDERNAMESELECTOR { maxdisplaychar = 25; }; }
+        };
     }
 
 RESOURCE DIALOG r_patisonic_about

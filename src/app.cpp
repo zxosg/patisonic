@@ -5,6 +5,7 @@
 #include <eikappui.h>
 #include <eikdoc.h>
 #include <eikcfdlg.h>
+#include <eikfsel.h>
 #include <eikdialg.hrh>
 #include <eikbtpan.h>
 #include <eiklbbut.h>
@@ -1552,6 +1553,32 @@ private:
     TDes& iText;
     };
 
+class CPlaylistFolderDialog : public CEikDialog
+    {
+public:
+    explicit CPlaylistFolderDialog(TFileName& path) : iPath(path) {}
+private:
+    CEikFolderNameSelector* Folder() { return static_cast<CEikFolderNameSelector*>(Control(KPlaylistFolder)); }
+    void PreLayoutDynInitL()
+        {
+        CEikDriveNameSelector* drive = static_cast<CEikDriveNameSelector*>(Control(KPlaylistDrive));
+        CEikFolderNameSelector* folder = Folder();
+        drive->SetFileSelectionObserver(folder);
+        TRAPD(error, drive->SetFullNameL(iPath); folder->SetFullNameL(iPath));
+        if (error != KErrNone)
+            {
+            drive->SetFullNameL(_L("C:\\"));
+            folder->SetFullNameL(_L("C:\\"));
+            }
+        }
+    TBool OkToExitL(TInt button)
+        {
+        if (button == EEikBidOk) iPath = Folder()->FullName();
+        return ETrue;
+        }
+    TFileName& iPath;
+    };
+
 void CMusicUi::PlaylistL()
     {
     if (!iQueue) iQueue = new(ELeave) CArrayFixFlat<TFileName>(16);
@@ -1686,16 +1713,11 @@ void CMusicUi::AppendPlaylistL(TBool folder)
         }
     else
         {
-        CPlaylistTextDialog* editor = new(ELeave) CPlaylistTextDialog(path);
-        if (!editor->ExecuteLD(R_PLAYLIST_FOLDER)) return;
-        path.Trim();
-        for (TInt i = 0; i < path.Length(); ++i)
-            if (path[i] == '/') path[i] = '\\';
-        if (path.Length() < 3 || !TChar(path[0]).IsAlpha() || path[1] != ':' || path[2] != '\\' ||
-            path.Locate('*') != KErrNotFound || path.Locate('?') != KErrNotFound ||
-            path.Length() > path.MaxLength() - 2)
+        CPlaylistFolderDialog* picker = new(ELeave) CPlaylistFolderDialog(path);
+        if (!picker->ExecuteLD(R_PLAYLIST_FOLDER)) return;
+        if (!path.Length() || path.Length() > path.MaxLength() - 2)
             {
-            iEikonEnv->InfoMsg(_L("Enter a full folder path."));
+            iEikonEnv->InfoMsg(_L("Could not read the music folder."));
             return;
             }
         if (path[path.Length() - 1] != '\\') path.Append('\\');
