@@ -7,12 +7,12 @@ Word nonzero(Word value) { return value ? value : 1; }
 // removes most of the aliasing of high tone/noise rates at the 22.05 kHz output rate.
 const Word kOversample = 4;
 // Relative AY-3-8910 DAC levels (about 3 dB per step) from the commonly published
-// measurements, scaled to 32767. The previous table was far too loud at mid levels and
+// measurements, scaled to the nominal PSG voice amplitude. The previous table was far too loud at mid levels and
 // saturated levels 13..15. Behaviour cross-checked against zxtune's AYM device
 // (vitamin-caig/zxtune, LGPL-3.0; used as a behavioural reference only, no code copied).
 const Pcm16 Amplitude[16] = {
-    0, 324, 475, 691, 1006, 1491, 2113, 3519,
-    4148, 6717, 9575, 12216, 16338, 20819, 26400, 32767
+    0, 41, 59, 86, 126, 186, 264, 440,
+    519, 840, 1197, 1527, 2042, 2602, 3300, KPsgVoiceAmplitude
 };
 Word phaseStep(Word clock, Word sampleRate,
                         Word divider, Word period) {
@@ -24,7 +24,9 @@ Word phaseStep(Word clock, Word sampleRate,
 }
 } // namespace
 
-void Ay38912::reset(Word clockHz, Word sampleRate) {
+void Ay38912::reset(Word clockHz, Word sampleRate, PsgChip chip) {
+    chip_ = chip;
+    gainStep_ = sampleRate >= 16000 ? 1 : 2;
     clockHz_ = clockHz ? clockHz : 1773400;
     sampleRate_ = (sampleRate ? sampleRate : 22050) * kOversample;
     fillArray(registers_, Byte(0));
@@ -98,7 +100,7 @@ AudioSample Ay38912::renderSample() {
     // sawtooth/triangle component audible, which a bipolar square-times-level mix loses.
     const SignedWord out = level - dcLevel_;
     dcLevel_ += out / 512;
-    return out;
+    return gain_.apply(out, gainStep_);
 }
 
 SignedWord Ay38912::renderTick() {

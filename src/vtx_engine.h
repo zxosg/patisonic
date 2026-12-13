@@ -1,6 +1,8 @@
 #ifndef NETBOOK_VTX_ENGINE_H
 #define NETBOOK_VTX_ENGINE_H
 
+#include "sound_devices.h"
+
 typedef unsigned char Byte;
 typedef signed char SignedByte;
 typedef short Pcm16;
@@ -32,16 +34,22 @@ void fillArray(T (&data)[N], T value) {
         data[i] = value;
 }
 
+enum PsgChip { KPsgChipUnknown, KPsgChipAy, KPsgChipYm2149 };
+
 class Ay38912 {
 public:
-    void reset(Word clockHz, Word sampleRate);
+    void reset(Word clockHz, Word sampleRate, PsgChip chip = KPsgChipUnknown);
+    PsgChip chip() const { return chip_; }
+    GainRamp& gain() { return gain_; }
     // forceEnvelopeRestart: every register 13 write restarts the envelope (YM semantics).
     void writeRegisters(const Byte* registers,
                         bool forceEnvelopeRestart = false);
-    // Per-voice overrides used by YM special effects; level -1 / sample off = none.
+    // Per-voice DAC overrides. Direct input is a unipolar DAC level in 0..KPsgVoiceAmplitude.
     void setLevelOverride(unsigned voice, int level) { levelOverride_[voice] = static_cast<SignedByte>(level); }
-    void setDirectSample(unsigned voice, bool active, Pcm16 value = 0) {
-        direct_[voice] = active; directValue_[voice] = value;
+    void setDirectSample(unsigned voice, bool active, AudioSample value = 0) {
+        if (voice >= 3) return;
+        direct_[voice] = active;
+        directValue_[voice] = value < 0 ? 0 : value > KPsgVoiceAmplitude ? KPsgVoiceAmplitude : value;
     }
     unsigned channelLevel(unsigned voice) const;
     void restartEnvelopeNow() { restartEnvelope(registers_[13]); }
@@ -53,6 +61,9 @@ private:
     void restartEnvelope(Byte shape);
     void updateSteps();
     SignedWord renderTick();
+    PsgChip chip_;
+    GainRamp gain_;
+    unsigned gainStep_;
     Word clockHz_;
     Word sampleRate_;
     Byte registers_[14];
@@ -77,6 +88,7 @@ private:
 
 struct VtxHeader {
     Word clock;
+    PsgChip chip;
     unsigned rate;
     unsigned registerBytes;
     const Byte* compressed;
@@ -110,6 +122,7 @@ public:
     VtxPlayer(const RegisterTrack& track, unsigned sampleRate,
               volatile int* channelLevels = 0);
     bool next(AudioSample& sample);
+    Ay38912& psg() { return ay_; }
 
 private:
     void loadFrame();

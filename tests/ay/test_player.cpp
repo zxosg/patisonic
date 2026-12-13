@@ -63,7 +63,7 @@ static bool reference(const Byte* d, unsigned n, unsigned samples, AudioSample* 
         SignedWord mixed = ay.renderSample();
         if (m.beeperActive()) {
             const Word high = m.beeperHighClocks(target);
-            const SignedWord level = (high - previousHigh) * 8192 / (target - previousTarget);
+            const SignedWord level = (high - previousHigh) * KBeeperSwing / (target - previousTarget);
             previousHigh = high;
             dc += ((level << 16) - dc) / 512;
             mixed += level - ((dc + 32768) >> 16);
@@ -174,11 +174,12 @@ static void testMixer() {
     for (unsigned i = 0; i < sizeof players / sizeof players[0]; ++i)
         CHECK(players[i]->open(f, n, kRate, 0));
     CHECK(gainForPercent(0) == 0 && gainForPercent(2) == 5 && gainForPercent(100) == 256);
-    const unsigned unity = gainForPercent(100);
-    ay.setMix(unity, 0);
-    beeper.setMix(0, unity);
-    half.setMix(gainForPercent(50), gainForPercent(50));
-    mute.setMix(0, 0);
+    ay.beeperGain().reset(0);
+    beeper.psg().gain().reset(0);
+    half.psg().gain().reset(gainForPercent(50));
+    half.beeperGain().reset(gainForPercent(50));
+    mute.psg().gain().reset(0);
+    mute.beeperGain().reset(0);
     bool ayAudible = false, beeperAudible = false, mixMatches = true;
     for (unsigned i = 0; i < 400; ++i) {
         AudioSample a, b, both, quieter, silent;
@@ -193,6 +194,91 @@ static void testMixer() {
             both == summed;
     }
     CHECK(ayAudible && beeperAudible && mixMatches);
+}
+
+static void testDeviceContract() {
+    Ay38912 psg;
+    psg.reset(AyMachine::kSpectrumAyHz, 8000, KPsgChipYm2149);
+    CHECK(psg.chip() == KPsgChipYm2149);
+    psg.setDirectSample(0, true, -50000);
+    CHECK(psg.renderSample() == 0);
+    for (unsigned voice = 0; voice < 3; ++voice)
+        psg.setDirectSample(voice, true, 50000);
+    CHECK(psg.renderSample() == KPsgAmplitude);
+    GainRamp ramp;
+    ramp.setTarget(0);
+    for (int q = 254; q >= 0; q -= 2)
+        CHECK(ramp.apply(256, 2) == q);
+    ramp.setTarget(gainForPercent(33));
+    for (int q = 1; q <= 84; ++q)
+        CHECK(ramp.apply(256, 1) == q);
+    CHECK(ramp.apply(256, 1) == 84);
+}
+
+static void testRegisterPlaybackEquivalence() {
+    Byte file[512];
+    const Word size = buildSynthetic(file, false);
+    // Set channel A to maximum fixed volume and leave the mixer disabled.
+    const Byte init[] = {0x01, 0xFD, 0xFF, 0x3E, 0x08, 0xED, 0x79,
+                         0x06, 0xBF, 0x3E, 0x0F, 0xED, 0x79, 0xC9};
+    memcpy(file + 0x80, init, sizeof init);
+    Byte registers[14] = {0};
+    registers[7] = 0xff;
+    registers[8] = 15;
+    registers[13] = 0xff;
+    VtxHeader header = {};
+    header.clock = AyMachine::kSpectrumAyHz;
+    header.chip = KPsgChipAy;
+    header.rate = 50;
+    header.registerBytes = sizeof registers;
+    RegisterTrack track = {registers, 1, 50, 14, header.clock, false};
+    VtxPlayer vtx(header, registers, 8000);
+    VtxPlayer ym(track, 8000);
+    static AyPlayer ay;
+    CHECK(ay.open(file, size, 8000, 0));
+    ay.psg().gain().reset(256);
+    CHECK(vtx.psg().chip() == KPsgChipAy && ym.psg().chip() == KPsgChipUnknown);
+    bool matches = true;
+    for (int i = 0; i < 160; ++i) {
+        if (i == 10) {
+            ay.psg().gain().setTarget(0);
+            vtx.psg().gain().setTarget(0);
+            ym.psg().gain().setTarget(0);
+        }
+        AudioSample a, b, c;
+        if (!ay.next(a) || !vtx.next(b) || !ym.next(c) || a != b || b != c) {
+            matches = false;
+            break;
+        }
+    }
+    CHECK(matches && ay.psg().gain().current() == 0);
+}
+
+static bool readFilterPeak(void* context, AudioSample& sample) {
+    // At output 16, align a full-scale sample with every signed FIR tap.
+    static const int taps[7] = {13, -73, 233, -587, 1314, -2953, 10244};
+    unsigned& index = *static_cast<unsigned*>(context);
+    const unsigned lag = 31 - index++;
+    sample = 0;
+    if (lag == 15)
+        sample = KAudioSourcePeak;
+    else for (unsigned i = 0; i < 7; ++i) {
+        if (lag == 2 + i * 2 || lag == 28 - i * 2)
+            sample = taps[i] > 0 ? KAudioSourcePeak : -KAudioSourcePeak;
+    }
+    return true;
+}
+
+static void testFilterPeak() {
+    for (unsigned gain = 128; gain <= 256; gain += 128) {
+        unsigned index = 0;
+        AudioOutput output(&index, readFilterPeak, true, gain);
+        Byte encoded = 0;
+        for (int i = 0; i < 16; ++i)
+            CHECK(output.next(encoded, gain));
+        const int limited = 24576 + (47220 - 24576) / 8;
+        CHECK(encoded == encodeAlaw(static_cast<Pcm16>(limited * int(gain) / 256)));
+    }
 }
 
 // Fast-forward must be output-identical to executing the HALT loop.
@@ -223,6 +309,9 @@ int main(int argc, char** argv) {
     testSynthetic();
     testMixer();
     testMasterGain();
+    testDeviceContract();
+    testRegisterPlaybackEquivalence();
+    testFilterPeak();
     static Byte f[512]; Word n = buildSynthetic(f, true);
     CHECK(ffEquivalent(f, n, 300));
     if (argc > 1) {

@@ -6,6 +6,7 @@ class StcPlayer {
 public:
     bool open(const Byte* data, unsigned size, unsigned rate, volatile int* channels);
     bool next(AudioSample& sample);
+    Ay38912& psg() { return ay_; }
     bool failed() const { return failed_; }
 private:
     struct Voice {

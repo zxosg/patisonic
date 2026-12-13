@@ -20,6 +20,7 @@ bool parseVtx(const Byte* data, unsigned size, VtxHeader& header) {
     if (!matches(data, "ay") && !matches(data, "ym"))
         return false;
 
+    header.chip = data[0] == 'a' ? KPsgChipAy : KPsgChipYm2149;
     header.clock = little32(data + 5);
     header.rate = data[9];
     header.registerBytes = little32(data + 12);
@@ -57,7 +58,7 @@ VtxPlayer::VtxPlayer(const VtxHeader& header, const Byte* registers, unsigned sa
     : registers_(registers), frames_(divideWide(header.registerBytes, 14)), frame_(0),
       rate_(header.rate), sampleRate_(sampleRate), accumulator_(0), stride_(14), planar_(true), lastShape_(0),
       playing_(true), channelLevels_(channelLevels) {
-    ay_.reset(header.clock, sampleRate_);
+    ay_.reset(header.clock, sampleRate_, header.chip);
     loadFrame();
 }
 

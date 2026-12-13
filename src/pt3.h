@@ -92,6 +92,7 @@ public:
     Pt3Player(const Pt3Module& module, unsigned sampleRate,
               volatile int* channelLevels = 0);
     bool next(AudioSample& sample);
+    Ay38912& psg() { return ay_; }
     bool failed() const { return engine_.failed(); }
 
 private:

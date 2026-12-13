@@ -53,6 +53,7 @@ class SqtPlayer {
 public:
     SqtPlayer(const SqtModule& module, unsigned rate, volatile int* channels);
     bool next(AudioSample& sample);
+    Ay38912& psg() { return ay_; }
 private:
     SqtEngine engine_;
     Ay38912 ay_;

@@ -15,8 +15,8 @@ public:
     // Renders one output sample; false when the song ends. After the declared length (or the 20-minute cap when the
     // length is 0) the output fades linearly to silence over a fixed 2 s while the machine keeps running.
     bool next(AudioSample& sample);
-    // Linear gains in Q8, where 256 is unity. Updated between playback chunks.
-    void setMix(unsigned ayGain, unsigned beeperGain) { ayGain_ = ayGain; beeperGain_ = beeperGain; }
+    Ay38912& psg() { return ay_; }
+    GainRamp& beeperGain() { return beeperGain_; }
     bool failed() const { return failed_; }
     Word frames() const { return machine_.frames(); }
     Word lengthFrames() const { return length_; }   // declared length at 50 Hz, 0 = unknown
@@ -39,7 +39,8 @@ private:
     Wide sliceQ16_, spectrumStep_, cpcStep_;   // T-states per output sample, Q16.16
     Word gain_, gainStep_;                     // fade gain, Q16.16 (65535.0 = unity)
     Word rate_, sample_, endFrames_, length_, fadeLeft_;
-    Word ayGain_, beeperGain_, beeperHigh_, beeperScale_[2];
+    GainRamp beeperGain_;
+    Word beeperHigh_, beeperScale_[2];
     SignedWord beeperDc_;
     bool open_, failed_, cpcApplied_, fading_;
 };

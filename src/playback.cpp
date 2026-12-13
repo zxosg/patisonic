@@ -58,7 +58,7 @@ static void SetDriverReferenceVolume(RDevSound& sound, TSoundCaps& caps, RFile& 
     }
 
 static TInt PlayTrack(RFile& log, void* player, NextSample next,
-                      TPlayback& state, TInt chunkLimit = 0, AyPlayer* ay = 0)
+                      TPlayback& state, TInt chunkLimit = 0, Ay38912* psg = 0, GainRamp* beeper = 0)
     {
     RDevSound sound;
     TInt error = sound.Open();
@@ -104,6 +104,8 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
 
     Checkpoint(log, state.iFiltered ? _L8("Filtered audio\r\n") : _L8("Direct audio\r\n"));
     AudioOutput output(player, next, state.iFiltered, gainForPercent(state.Percent()));
+    if (psg) psg->gain().reset(gainForPercent(state.iAyVolume));
+    if (beeper) beeper->reset(gainForPercent(state.iBeeperVolume));
     TInt chunk = 0;
     TInt largestBlock = 0;
     TInt minimumFree = User::Heap().Available(largestBlock);
@@ -119,8 +121,8 @@ static TInt PlayTrack(RFile& log, void* player, NextSample next,
             }
         state.iPaused = EFalse;
         const unsigned masterGain = gainForPercent(state.Percent());
-        if (ay)
-            ay->setMix(gainForPercent(state.iAyVolume), gainForPercent(state.iBeeperVolume));
+        if (psg) psg->gain().setTarget(gainForPercent(state.iAyVolume));
+        if (beeper) beeper->setTarget(gainForPercent(state.iBeeperVolume));
         const TUint renderStart = User::TickCount();
         TBuf8<KChunk> audio;
         Byte encoded;
@@ -226,6 +228,13 @@ static TInt ReadTrack(RFs& fs, const TDesC& path, unsigned maximum, HBufC8*& inp
     return error;
     }
 
+template <class Player>
+static TInt PlayPsgTrack(RFile& log, Player& player, TPlayback& state,
+                         TInt chunkLimit = 0, GainRamp* beeper = 0)
+    {
+    return PlayTrack(log, &player, ReadSample<Player>, state, chunkLimit, &player.psg(), beeper);
+    }
+
 static TInt PlayVtx(RFile& log, const TDesC8& input, TPlayback& state)
     {
     Checkpoint(log, _L8("Parsing VTX header\r\n"));
@@ -247,7 +256,7 @@ static TInt PlayVtx(RFile& log, const TDesC8& input, TPlayback& state)
         Checkpoint(log, _L8("Initializing AY renderer\r\n"));
         VtxPlayer player(header, registers, state.Rate(), state.iChannelLevel);
         Checkpoint(log, _L8("Starting sound driver\r\n"));
-        error = PlayTrack(log, &player, ReadSample<VtxPlayer>, state);
+        error = PlayPsgTrack(log, player, state);
         Checkpoint(log, _L8("Sound driver returned\r\n"));
         }
     User::Free(registers);
@@ -284,7 +293,7 @@ static TInt PlayYm(RFile& log, const TDesC8& input, TPlayback& state)
         state.iTotalSeconds = track.rate ?
             (track.frames + track.rate / 2) / track.rate : -1;
         VtxPlayer player(track, state.Rate(), state.iChannelLevel);
-        error = PlayTrack(log, &player, ReadSample<VtxPlayer>, state);
+        error = PlayPsgTrack(log, player, state);
         }
     else
         Checkpoint(log, _L8("Unrecognized, truncated or unsupported YM variant\r\n"));
@@ -300,7 +309,7 @@ static TInt PlayPt3(RFile& log, const TDesC8& input, TPlayback& state)
     if (!module.parse(input.Ptr(), input.Length()))
         return KErrCorrupt;
     Pt3Player player(module, state.Rate(), state.iChannelLevel);
-    const TInt error = PlayTrack(log, &player, ReadSample<Pt3Player>, state);
+    const TInt error = PlayPsgTrack(log, player, state);
     return (error == KErrNone && player.failed()) ? KErrCorrupt : error;
     }
 
@@ -327,7 +336,7 @@ static TInt PlaySqt(RFile& log, const TDesC8& input, TPlayback& state)
     if (!module.open(input.Ptr(), input.Length()))
         return KErrCorrupt;
     SqtPlayer player(module, state.Rate(), state.iChannelLevel);
-    return PlayTrack(log, &player, ReadSample<SqtPlayer>, state, 20 * 60 * 10);
+    return PlayPsgTrack(log, player, state, 20 * 60 * 10);
     }
 
 static TInt PlayStc(RFile& log, const TDesC8& input, TPlayback& state)
@@ -336,7 +345,7 @@ static TInt PlayStc(RFile& log, const TDesC8& input, TPlayback& state)
     StcPlayer player;
     if (!player.open(input.Ptr(), input.Length(), state.Rate(), state.iChannelLevel))
         return KErrCorrupt;
-    const TInt error = PlayTrack(log, &player, ReadSample<StcPlayer>, state);
+    const TInt error = PlayPsgTrack(log, player, state);
     return error == KErrNone && player.failed() ? KErrCorrupt : error;
     }
 
@@ -355,7 +364,7 @@ static TInt PlayAy(RFile& log, const TDesC8& input, TPlayback& state)
                      song ? Word(song - 1) : kAyDefaultSong))
         {
         state.iTotalSeconds = player->lengthFrames() ? (player->lengthFrames() + 25) / 50 : -1;
-        error = PlayTrack(log, player, ReadSample<AyPlayer>, state, 0, player);
+        error = PlayPsgTrack(log, *player, state, 0, &player->beeperGain());
         }
     player->~AyPlayer();
     User::Free(memory);
