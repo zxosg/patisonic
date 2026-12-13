@@ -18,7 +18,14 @@ enum TPlayerCommand
     EPlayerSearchPlaylist,
     EPlayerRemoveEntry,
     EPlayerAlwaysOnTop,
-    EPlayerVolumeMixer
+    EPlayerVolumeMixer,
+    EPlayerMixerProfiles,
+    EPlayerMixerBalanced,
+    EPlayerMixerSpectrum,
+    EPlayerMixerFuse,
+    EPlayerMixerAy,
+    EPlayerMixerBeeper,
+    EPlayerMixerCustom
     };
 
 #define KPlaylistList 1

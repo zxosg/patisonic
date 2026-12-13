@@ -4,16 +4,20 @@
 #include <f32file.h>
 
 #include "track_format.h"
+#include "mixer_profiles.h"
 enum TPlaybackAction { EPlayAudio, EPauseAudio, EStopAudio };
 
 struct TPlayback
     {
-    TPlayback() : iAction(EPlayAudio), iVolume(100), iAyVolume(100), iBeeperVolume(100), iPaused(EFalse), iCompleted(EFalse),
+    TPlayback() : iAction(EPlayAudio), iVolume(100), iAyVolume(mixerPreset(KMixerBalancedProfile).ay),
+        iBeeperVolume(mixerPreset(KMixerBalancedProfile).beeper), iPaused(EFalse), iCompleted(EFalse),
         iElapsedSeconds(0), iTotalSeconds(-1), iFiltered(ETrue)
         { for (TInt i = 0; i < 4; ++i) iChannelLevel[i] = 0; }
     unsigned Rate() const { return iFiltered ? 16000 : 8000; }
     TInt Percent() const { return iVolume; }
     void ChangeVolume(TInt aDirection);
+    MixerLevels Mix() const { const MixerLevels levels = {iAyVolume, iBeeperVolume}; return levels; }
+    void SetMix(MixerLevels levels) { iAyVolume = levels.ay; iBeeperVolume = levels.beeper; }
     TFileName iPath;
     volatile TInt iAction;
     volatile TInt iVolume;

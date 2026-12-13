@@ -1092,11 +1092,6 @@ struct TPlayerSettings
     TText iPath[256];
     };
 
-struct TPlayerMixSettings
-    {
-    TInt iAyVolume, iBeeperVolume;
-    };
-
 void CMusicUi::LoadSettings()
     {
     RFs& fs = iEikonEnv->FsSession();
@@ -1119,16 +1114,13 @@ void CMusicUi::LoadSettings()
         }
     if (settings.iVersion >= 5)
         {
-        TPckgBuf<TPlayerMixSettings> mix;
-        if (file.Read(mix) != KErrNone || mix.Length() != sizeof(TPlayerMixSettings))
+        TPckgBuf<MixerLevels> mix;
+        if (file.Read(mix) != KErrNone || mix.Length() != sizeof(MixerLevels))
             {
             CleanupStack::PopAndDestroy();
             return;
             }
-        if (mix().iAyVolume >= 0 && mix().iAyVolume <= 100)
-            iState.iAyVolume = mix().iAyVolume;
-        if (mix().iBeeperVolume >= 0 && mix().iBeeperVolume <= 100)
-            iState.iBeeperVolume = mix().iBeeperVolume;
+        iState.SetMix(restoreMixerLevels(mix()));
         }
     if (settings.iVersion == 1)
         {
@@ -1188,9 +1180,8 @@ void CMusicUi::SaveSettings()
     _LIT(KTempSettings, "C:\\System\\Data\\PatiSonic.tmp");
     RFile file;
     if (file.Replace(fs, KTempSettings, EFileWrite) != KErrNone) return;
-    TPckgBuf<TPlayerMixSettings> mix;
-    mix().iAyVolume = iState.iAyVolume;
-    mix().iBeeperVolume = iState.iBeeperVolume;
+    TPckgBuf<MixerLevels> mix;
+    mix() = iState.Mix();
     TInt error = file.Write(data);
     if (error == KErrNone) error = file.Write(mix);
     if (error == KErrNone) error = SavePlaylist(file);
@@ -1483,8 +1474,8 @@ private:
         {
         if (button == EEikBidOk)
             {
-            iState.iAyVolume = Editor(KMixerAy)->Number();
-            iState.iBeeperVolume = Editor(KMixerBeeper)->Number();
+            const MixerLevels levels = {Editor(KMixerAy)->Number(), Editor(KMixerBeeper)->Number()};
+            iState.SetMix(restoreMixerLevels(levels));
             }
         return ETrue;
         }
@@ -1966,6 +1957,9 @@ void CMusicUi::DynInitMenuPaneL(TInt resource, CEikMenuPane* pane)
             pane->SetItemDimmed(EPlayerPlay, !hasTracks);
             pane->SetItemDimmed(EPlayerStop, !Active());
             break;
+        case R_MIXER_PROFILES:
+            pane->SetItemButtonState(EPlayerMixerBalanced + mixerProfile(iState.Mix()), EEikMenuItemSymbolOn);
+            break;
         case R_MUSIC_SETTINGS:
             pane->SetItemButtonState(EPlayerAlwaysOnTop, iAlwaysOnTop ? EEikMenuItemSymbolOn : 0);
             pane->SetItemButtonState(EPlayerQuality, Filtered() ? EEikMenuItemSymbolOn : 0);
@@ -1997,6 +1991,14 @@ void CMusicUi::HandleCommandL(TInt command)
         case EPlayerStop: Stop(); break;
         case EPlayerVolumeDown: iState.ChangeVolume(-1); break;
         case EPlayerVolumeUp: iState.ChangeVolume(1); break;
+        case EPlayerMixerBalanced:
+        case EPlayerMixerSpectrum:
+        case EPlayerMixerFuse:
+        case EPlayerMixerAy:
+        case EPlayerMixerBeeper:
+            iState.SetMix(mixerPreset(static_cast<MixerProfile>(command - EPlayerMixerBalanced)));
+            break;
+        case EPlayerMixerCustom:
         case EPlayerVolumeMixer:
             {
             CVolumeMixerDialog* dialog = new(ELeave) CVolumeMixerDialog(iState);

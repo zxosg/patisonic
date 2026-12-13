@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include "ay_player.h"
 #include "audio_output.h"
+#include "mixer_profiles.h"
 #include "synth.h"
 
 static long g_allocs = 0;
@@ -196,6 +197,26 @@ static void testMixer() {
     CHECK(ayAudible && beeperAudible && mixMatches);
 }
 
+static void testMixerProfiles() {
+    const int ay[] = {100, 100, 100, 100, 0};
+    const int beeper[] = {33, 100, 69, 0, 100};
+    for (int i = 0; i < KMixerCustomProfile; ++i) {
+        const MixerProfile profile = static_cast<MixerProfile>(i);
+        const MixerLevels levels = mixerPreset(profile);
+        CHECK(levels.ay == ay[i] && levels.beeper == beeper[i]);
+        CHECK(mixerProfile(levels) == profile);
+    }
+    const MixerLevels custom = {61, 43};
+    const MixerLevels saved = restoreMixerLevels(custom);
+    CHECK(saved.ay == 61 && saved.beeper == 43 && mixerProfile(saved) == KMixerCustomProfile);
+    const MixerLevels legacy = {100, 100};
+    const MixerLevels restored = restoreMixerLevels(legacy);
+    CHECK(restored.ay == 100 && restored.beeper == 100);
+    const MixerLevels corrupt = {-1, 101};
+    const MixerLevels defaults = restoreMixerLevels(corrupt);
+    CHECK(defaults.ay == 100 && defaults.beeper == 33);
+}
+
 static void testDeviceContract() {
     Ay38912 psg;
     psg.reset(AyMachine::kSpectrumAyHz, 8000, KPsgChipYm2149);
@@ -310,6 +331,7 @@ int main(int argc, char** argv) {
     testMixer();
     testMasterGain();
     testDeviceContract();
+    testMixerProfiles();
     testRegisterPlaybackEquivalence();
     testFilterPeak();
     static Byte f[512]; Word n = buildSynthetic(f, true);

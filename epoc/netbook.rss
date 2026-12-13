@@ -56,9 +56,23 @@ RESOURCE MENU_PANE r_music_settings
     items =
         {
         MENU_ITEM { command=EPlayerVolumeMixer; txt="Volume mixer..."; },
+        MENU_ITEM { command=EPlayerMixerProfiles; txt="Mixer profiles"; cascade=r_mixer_profiles; },
         MENU_ITEM { command=EPlayerQuality; txt="Audio filter"; extratxt="Ctrl+F"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerShuffle; txt="Shuffle"; flags=EEikMenuItemCheckBox; },
         MENU_ITEM { command=EPlayerAlwaysOnTop; txt="Always on top"; flags=EEikMenuItemCheckBox; }
+        };
+    }
+
+RESOURCE MENU_PANE r_mixer_profiles
+    {
+    items =
+        {
+        MENU_ITEM { command=EPlayerMixerBalanced; txt="Balanced"; flags=EEikMenuItemRadioStart; },
+        MENU_ITEM { command=EPlayerMixerSpectrum; txt="Spectrum 128K"; flags=EEikMenuItemRadioMiddle; },
+        MENU_ITEM { command=EPlayerMixerFuse; txt="Fuse-inspired"; flags=EEikMenuItemRadioMiddle; },
+        MENU_ITEM { command=EPlayerMixerAy; txt="AY only"; flags=EEikMenuItemRadioMiddle; },
+        MENU_ITEM { command=EPlayerMixerBeeper; txt="Beeper only"; flags=EEikMenuItemRadioMiddle; },
+        MENU_ITEM { command=EPlayerMixerCustom; txt="Custom..."; flags=EEikMenuItemRadioEnd; }
         };
     }
 
@@ -137,7 +151,7 @@ RESOURCE DIALOG r_playlist_search
 RESOURCE DIALOG r_player_volume_mixer
     {
     flags = EEikDialogFlagWait;
-    title = "AY playback mixer";
+    title = "Virtual sound mixer";
     buttons = R_EIK_BUTTONS_CANCEL_OK;
     items =
         {
